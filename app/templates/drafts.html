@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% set active = 'drafts' %}
+{% block body %}
+
+<h1>Review Queue</h1>
+<p class="sub">DeepSeek drafted these. Edit anything you want, approve what is good, then send. Nothing leaves without your approval.</p>
+
+<div class="row" style="margin-bottom:18px; justify-content:space-between">
+  <div class="row">
+    {% for s in ['pending_review','approved','sent','failed','rejected','all'] %}
+      <a class="btn ghost {% if status_filter==s %}active{% endif %}"
+         href="/drafts?status_filter={{ s }}"
+         {% if status_filter==s %}style="color:var(--text);border-color:var(--accent)"{% endif %}>
+        {{ s.replace('_',' ') }}
+        {% if s != 'all' %}<span class="muted">{{ counts.get(s, 0) }}</span>{% endif %}
+      </a>
+    {% endfor %}
+  </div>
+  {% if counts.get('approved', 0) %}
+  <form method="post" action="/send-approved"
+        onsubmit="return confirm('Send all {{ counts.get('approved',0) }} approved emails now?')">
+    <button class="ok" type="submit">Send all approved ({{ counts.get('approved',0) }})</button>
+  </form>
+  {% endif %}
+</div>
+
+{% if not drafts %}
+<div class="panel"><p class="muted" style="margin:0">Nothing here. Run the pipeline from the dashboard to generate drafts.</p></div>
+{% endif %}
+
+{% for d in drafts %}
+<div class="panel">
+  <div class="row" style="justify-content:space-between; margin-bottom:12px">
+    <div>
+      <strong>{{ d.company_name }}</strong>
+      <span class="tag {{ d.persona }}">{{ d.persona or 'contact' }}</span>
+      {% if d.verified %}<span class="tag ok">verified email</span>
+      {% else %}<span class="tag warn">unverified</span>{% endif %}
+      <span class="tag {{ 'ok' if d.status=='sent' else ('bad' if d.status in ['failed','rejected'] else 'warn') }}">{{ d.status.replace('_',' ') }}</span>
+      <div class="muted" style="font-size:13px; margin-top:5px">
+        {{ d.contact_name or '(no name)' }}{% if d.contact_title %}, {{ d.contact_title }}{% endif %}
+        &middot; {{ d.contact_email }}
+        {% if d.linkedin_url %}&middot; <a href="{{ d.linkedin_url }}" target="_blank" rel="noopener">LinkedIn</a>{% endif %}
+      </div>
+      {% if d.job_title %}
+      <div class="muted" style="font-size:13px">
+        Role: {% if d.job_url %}<a href="{{ d.job_url }}" target="_blank" rel="noopener">{{ d.job_title }}</a>
+              {% else %}{{ d.job_title }}{% endif %}
+      </div>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if d.error %}<div class="banner bad">{{ d.error }}</div>{% endif %}
+
+  {% if d.status == 'pending_review' %}
+  <form method="post" action="/drafts/{{ d.draft_id }}/approve">
+    <label>Subject</label>
+    <input type="text" name="subject" value="{{ d.subject }}">
+    <label>Body</label>
+    <textarea name="body" rows="9">{{ d.body }}</textarea>
+    <div class="row" style="margin-top:12px">
+      <button class="ok" type="submit">Approve</button>
+      <button class="bad" type="submit" formaction="/drafts/{{ d.draft_id }}/reject">Reject</button>
+    </div>
+  </form>
+  {% else %}
+  <div style="font-size:14px">
+    <div style="margin-bottom:8px"><span class="muted">Subject:</span> {{ d.subject }}</div>
+    <pre class="log" style="max-height:200px">{{ d.body }}</pre>
+  </div>
+  {% if d.status == 'approved' %}
+  <form method="post" action="/drafts/{{ d.draft_id }}/send" style="margin-top:12px">
+    <button class="ok" type="submit">Send this one now</button>
+  </form>
+  {% endif %}
+  {% endif %}
+</div>
+{% endfor %}
+
+{% endblock %}

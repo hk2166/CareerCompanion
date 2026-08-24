@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% set active = 'settings' %}
+{% block body %}
+
+<h1>Settings</h1>
+<p class="sub">This is the profile DeepSeek writes from. It never invents experience, so whatever you put here is the ceiling on what it can say about you.</p>
+
+{% if saved %}<div class="banner ok">Saved.</div>{% endif %}
+{% if cv_notice %}<div class="banner ok">{{ cv_notice }}</div>{% endif %}
+{% if cv_error %}<div class="banner bad">{{ cv_error }}</div>{% endif %}
+
+<div class="panel">
+  <strong style="font-size:14px">Fill from a CV</strong>
+  <p class="muted" style="font-size:13px; margin:6px 0 12px">
+    Upload a resume (PDF, DOCX, or TXT) and DeepSeek will read it and fill in
+    your name, headline, and background below. Nothing is saved automatically
+    — review what it extracted and click Save yourself when it looks right.
+  </p>
+  <form method="post" action="/settings/upload-cv" enctype="multipart/form-data" class="row">
+    <input type="file" name="cv_file" accept=".pdf,.docx,.doc,.txt" required style="width:auto; flex:1">
+    <button type="submit">Extract from CV</button>
+  </form>
+</div>
+
+<div class="panel">
+<form method="post" action="/settings">
+  <label>Your name</label>
+  <input type="text" name="sender_name" value="{{ s.sender_name or '' }}"
+         placeholder="Lakshay Sharma">
+
+  <label>Headline (one line, how you'd describe yourself)</label>
+  <input type="text" name="sender_headline" value="{{ s.sender_headline or '' }}"
+         placeholder="Growth Engineer, outbound systems and GTM automation">
+
+  <label>Background — the facts DeepSeek may draw on. Paste your resume summary here, or fill it from a CV above.</label>
+  <textarea name="resume_summary" rows="12"
+            placeholder="Roles, what you built, tools you use, results. Be concrete. DeepSeek will not add anything that is not in here.">{{ s.resume_summary or '' }}</textarea>
+
+  <label>Tone instructions (optional)</label>
+  <textarea name="tone_instructions" rows="4"
+            placeholder="e.g. Direct and plain. No corporate filler. Lead with what I can build for them, not what I want.">{{ s.tone_instructions or '' }}</textarea>
+
+  <label>Daily send cap</label>
+  <input type="number" name="daily_send_cap" value="{{ s.daily_send_cap or 25 }}"
+         min="0" max="200" style="width:120px">
+  <p class="muted" style="font-size:13px; margin-top:6px">
+    Hard stop on sends per day. Keeping this modest protects your Gmail
+    reputation. There is also an env-level ceiling (`MAX_SENDS_PER_RUN`) per batch.
+  </p>
+
+  <div style="margin-top:20px"><button type="submit">Save</button></div>
+</form>
+</div>
+
+{% endblock %}

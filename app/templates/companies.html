@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% set active = 'companies' %}
+{% block body %}
+
+<h1>Companies</h1>
+<p class="sub">Every company the pipeline has seen. <code>outreach_state</code> is what stops the same company being contacted twice.</p>
+
+<div class="panel">
+{% if companies %}
+<table>
+  <tr><th>Company</th><th>Domain</th><th>State</th><th>Found via</th><th>Last updated</th></tr>
+  {% for c in companies %}
+  <tr>
+    <td><strong>{{ c.name }}</strong>{% if c.notes %}<div class="muted" style="font-size:12px">{{ c.notes }}</div>{% endif %}</td>
+    <td>{% if c.domain %}<a href="https://{{ c.domain }}" target="_blank" rel="noopener">{{ c.domain }}</a>{% else %}<span class="muted">-</span>{% endif %}</td>
+    <td>
+      <span class="tag {% if c.outreach_state=='contacted' %}ok{% elif c.outreach_state in ['no_contact','skipped'] %}bad{% else %}warn{% endif %}">
+        {{ c.outreach_state.replace('_',' ') }}
+      </span>
+    </td>
+    <td class="muted">{{ c.domain_method or '-' }}</td>
+    <td class="muted">{{ c.last_updated[:16].replace('T',' ') if c.last_updated }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}
+<p class="muted" style="margin:0">No companies yet. Run the pipeline from the dashboard.</p>
+{% endif %}
+</div>
+
+{% endblock %}

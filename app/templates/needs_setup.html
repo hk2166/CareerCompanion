@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Setup needed</title>
+<style>
+  body { margin:0; background:#0f1115; color:#e6e8ee; display:flex;
+    align-items:center; justify-content:center; min-height:100vh; padding:24px;
+    font:15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  .box { max-width:620px; background:#171a21; border:1px solid #2a2f3a;
+    border-radius:10px; padding:28px 30px; }
+  h1 { font-size:19px; margin:0 0 8px; }
+  p { color:#939aab; margin:0 0 16px; }
+  code { background:#0b0d11; border:1px solid #2a2f3a; border-radius:5px;
+    padding:2px 6px; font-size:13px; color:#e6e8ee; }
+  pre { background:#0b0d11; border:1px solid #2a2f3a; border-radius:8px;
+    padding:14px; overflow:auto; font-size:13px; color:#ff7b72; margin:0 0 18px; }
+  ol { color:#939aab; padding-left:20px; } li { margin-bottom:8px; }
+  a { color:#5b8cff; }
+</style>
+</head>
+<body>
+<div class="box">
+  <h1>Configuration missing</h1>
+  <p>The app started, but something it needs is not set yet:</p>
+  <pre>{{ detail }}</pre>
+  <ol>
+    <li>Copy <code>.env.example</code> to <code>.env</code></li>
+    <li>Fill in the values it names above</li>
+    <li>Restart the server</li>
+  </ol>
+  <p style="margin-bottom:0">Full walkthrough in <code>SETUP.md</code> at the project root.</p>
+</div>
+</body>
+</html>

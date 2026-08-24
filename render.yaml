@@ -1,0 +1,46 @@
+# Render blueprint. In Render: New -> Blueprint -> point at this repo.
+# Or configure the same values by hand as a Web Service (SETUP.md step 7).
+services:
+  - type: web
+    name: gtm-outreach-pipeline
+    runtime: python
+    plan: starter          # free tier sleeps after inactivity and will kill
+                           # a long pipeline run mid-flight; starter avoids that
+    buildCommand: pip install -r requirements.txt
+    # --workers 1 is deliberate: the run-status log lives in process memory,
+    # so a second worker would serve a different (empty) view of the same run.
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1
+    healthCheckPath: /health
+    envVars:
+      # sync:false = Render prompts you for the value instead of storing it
+      # in this file. Never commit real secrets here.
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_KEY
+        sync: false
+      - key: DEEPSEEK_API_KEY
+        sync: false
+      - key: DEEPSEEK_MODEL
+        value: deepseek-chat
+      - key: ENRICH_API_KEY
+        sync: false
+      - key: PROSPEO_API_KEY
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REFRESH_TOKEN
+        sync: false
+      - key: SENDER_EMAIL
+        sync: false
+      - key: DASHBOARD_PASSWORD
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: MAX_SENDS_PER_RUN
+        value: "25"
+      - key: MAX_CONTACTS_PER_COMPANY
+        value: "3"
+      - key: PYTHON_VERSION
+        value: "3.11.9"

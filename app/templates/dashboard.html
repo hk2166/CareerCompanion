@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% set active = 'home' %}
+{% block body %}
+
+<h1>Dashboard</h1>
+<p class="sub">Fetch jobs, find CEO / CTO / HR contacts, let DeepSeek draft, then review before anything sends.</p>
+
+{% if not profile_set %}
+<div class="banner warn">
+  No candidate profile saved yet, so drafting is skipped.
+  <a href="/settings">Fill in Settings</a> first so DeepSeek knows who it is writing as.
+</div>
+{% endif %}
+
+{% if not gmail_ok %}
+<div class="banner bad">
+  Gmail not connected ({{ gmail_detail }}). You can still fetch, enrich, and draft.
+  Sending stays disabled until this is set up. See SETUP.md step 5.
+</div>
+{% else %}
+<div class="banner ok">Gmail connected as {{ gmail_detail }}.</div>
+{% endif %}
+
+<div class="grid">
+  <div class="card"><div class="n">{{ pending }}</div><div class="l">Awaiting review</div></div>
+  <div class="card"><div class="n">{{ approved }}</div><div class="l">Approved, not sent</div></div>
+  <div class="card"><div class="n">{{ sent }}</div><div class="l">Sent all time</div></div>
+  <div class="card"><div class="n">{{ sent_today }} / {{ daily_cap }}</div><div class="l">Sent today</div></div>
+  <div class="card"><div class="n">{{ failed }}</div><div class="l">Failed</div></div>
+</div>
+
+<h2>Run the pipeline</h2>
+<div class="panel">
+  <form method="post" action="/run" class="row">
+    <label style="margin:0">
+      New companies to enrich
+      <input type="number" name="company_limit" value="25" min="1" max="200"
+             style="width:90px; margin-left:8px">
+    </label>
+    <label class="row" style="margin:0; gap:6px">
+      <input type="checkbox" name="do_enrich" checked style="width:auto"> Enrich contacts
+    </label>
+    <label class="row" style="margin:0; gap:6px">
+      <input type="checkbox" name="do_draft" checked style="width:auto"> Draft with DeepSeek
+    </label>
+    <button type="submit" {% if run_state.running %}disabled{% endif %}>
+      {% if run_state.running %}Running...{% else %}Run now{% endif %}
+    </button>
+  </form>
+  <p class="muted" style="font-size:13px; margin:12px 0 0">
+    Enrichment is the only step that spends API credits. Drafting uses {{ model }}.
+    Nothing is emailed by this button.
+  </p>
+</div>
+
+<div class="panel" id="logpanel" {% if not run_state.running and not run_state.log %}style="display:none"{% endif %}>
+  <div class="row" style="justify-content:space-between; margin-bottom:10px">
+    <strong style="font-size:14px">Run log</strong>
+    <span class="muted" id="runstate" style="font-size:13px"></span>
+  </div>
+  <pre class="log" id="runlog">{{ run_state.log | join('\n') }}</pre>
+</div>
+
+<h2>Recent runs</h2>
+<div class="panel">
+  {% if runs %}
+  <table>
+    <tr><th>Started</th><th>Status</th><th>Fetched</th><th>Matched</th>
+        <th>New cos.</th><th>Contacts</th><th>Drafts</th></tr>
+    {% for r in runs %}
+    <tr>
+      <td class="muted">{{ r.started_at[:16].replace('T',' ') if r.started_at }}</td>
+      <td><span class="tag {{ 'ok' if r.status=='done' else ('bad' if r.status=='failed' else 'warn') }}">{{ r.status }}</span></td>
+      <td>{{ r.jobs_fetched }}</td><td>{{ r.jobs_matched }}</td>
+      <td>{{ r.companies_new }}</td><td>{{ r.contacts_found }}</td><td>{{ r.drafts_created }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p class="muted" style="margin:0">No runs yet.</p>
+  {% endif %}
+</div>
+
+<script>
+async function poll() {
+  try {
+    const r = await fetch('/run/status');
+    if (!r.ok) return;
+    const s = await r.json();
+    const panel = document.getElementById('logpanel');
+    if (s.running || (s.log && s.log.length)) panel.style.display = '';
+    document.getElementById('runlog').textContent = (s.log || []).join('\n');
+    document.getElementById('runstate').textContent =
+      s.running ? 'running...' : (s.error ? 'failed: ' + s.error : 'idle');
+    if (s.running) setTimeout(poll, 2000);
+    else if (window._wasRunning) location.reload();
+    window._wasRunning = s.running;
+  } catch (e) { /* transient, retry on next tick */ }
+}
+poll();
+</script>
+{% endblock %}
