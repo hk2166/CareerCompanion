@@ -18,6 +18,10 @@ services:
         sync: false
       - key: SUPABASE_SERVICE_KEY
         sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: ANTHROPIC_MODEL
+        value: claude-opus-5
       - key: DEEPSEEK_API_KEY
         sync: false
       - key: DEEPSEEK_MODEL
@@ -38,8 +42,10 @@ services:
         sync: false
       - key: SESSION_SECRET
         generateValue: true
+      - key: LOCATION_MODE
+        value: "all"
       - key: MAX_SENDS_PER_RUN
-        value: "25"
+        value: "15"
       - key: MAX_CONTACTS_PER_COMPANY
         value: "3"
       - key: PYTHON_VERSION

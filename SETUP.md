@@ -1,4 +1,4 @@
-# Outreach Pipeline — Setup Guide
+# Job Outreach Pipeline — Setup Guide
 
 One guide, start to finish: what this is, how to get every credential, how to
 run it on your Mac, and how to deploy it to Render.
@@ -12,12 +12,12 @@ fiddliest; everything else is copy-paste.
 
 ```
    Job boards (12 sources)
-            │  fetch + strict GTM filter
+            │  fetch + early-career engineering filter, tag resume track
             ▼
    Companies ──► find domain ──► find CEO / CTO / HR  (enrich.so → Prospeo → careers@)
             │
             ▼
-   DeepSeek drafts a personalized email per contact
+   DeepSeek drafts a personalized email per contact, from the resume that fits the role
             │
             ▼
    ┌──────────────────────────────┐
@@ -50,26 +50,28 @@ Two independent send limits protect your Gmail reputation:
 | `app/gmail_client.py` | Gmail API sending |
 | `app/sender.py` | Approved-draft sending + caps |
 | `app/store.py` | All Supabase reads/writes |
-| `scraper/` | Vendored job scraper (12 sources) |
+| `app/profiles.py` | Your five per-role resume profiles (dev / AI-ML / data / robotics / startup) |
+| `scraper/` | Job scraper (12 sources) + early-career engineering filter |
+| `scraper/keywords.py` | What counts as a match — tune targeting here |
 | `supabase_schema.sql` | Database schema — run once |
 | `scripts/gmail_auth.py` | One-time Google OAuth → refresh token |
-| `scripts/migrate_ats_companies.py` | Push your 7.7k ATS boards to Supabase |
+| `scripts/add_ats_companies.py` | Add & verify ATS boards to poll (Greenhouse/Lever/…) |
 | `scripts/run_pipeline.py` | CLI runner (alternative to the dashboard button) |
 
 ---
 
 ## 2. Prerequisites
 
-- **Python 3.11 or 3.12.** Your system `python3` is 3.9, which is past end of
-  life and makes Google's libraries emit warnings. You already have 3.12 at
-  `/opt/homebrew/bin/python3.12` — this guide uses it.
+- **Python 3.11 or 3.12** (you have 3.12 at `/opt/homebrew/bin/python3.12`).
+  Avoid the macOS system `python3` — it's older and makes Google's libraries
+  emit warnings.
 - A Google account you want to send from.
 - Accounts: [Supabase](https://supabase.com) (free), [DeepSeek
   Platform](https://platform.deepseek.com), [Render](https://render.com) (for deploy).
 - Your existing `ENRICH_API_KEY` and `PROSPEO_API_KEY`.
 
 ```bash
-cd /Users/lakshaysharma/Downloads/gtm-job-scraper/outreach-pipeline
+cd /Users/hemant/Desktop/personal/scraper
 /opt/homebrew/bin/python3.12 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 cp .env.example .env
@@ -92,26 +94,37 @@ Keep `.env` open — you'll fill it in as you go.
 
    | Supabase field | Goes in `.env` as |
    |---|---|
-   | Project URL | `SUPABASE_URL` |
+   | Project URL | `SUPABASE_URL` (or `NEXT_PUBLIC_SUPABASE_URL` — both are accepted) |
    | `service_role` key (click "Reveal") | `SUPABASE_SERVICE_KEY` |
 
 > **Use `service_role`, not `anon`.** This is a server-side app that needs to
 > bypass row-level security. The service_role key must never reach a browser —
 > this app only ever uses it backend-side. Don't paste it anywhere public.
 
-### Load your existing ATS company list
+### (Optional) Add ATS company boards to poll
 
-You already have ~7,745 verified Greenhouse/Lever/Ashby boards in the
-personal-use scraper. Render's disk is wiped on every deploy, so that cache has
-to live in Postgres:
+Out of the box the pipeline polls 6 always-on job boards (RemoteOK,
+WeWorkRemotely, Hacker News "who is hiring", Remotive, Jobicy, newsletters).
+That already works with zero extra setup.
+
+On top of that, it can poll individual companies' ATS boards (Greenhouse,
+Lever, Ashby, Workable, SmartRecruiters, Breezy) if you tell it which ones.
+This is optional but worth it — ATS boards are where most startup/AI roles
+actually get posted. Add them with `scripts/add_ats_companies.py`, giving it a
+`platform:slug` list (the slug is the company id in a board URL, e.g.
+`boards.greenhouse.io/SLUG`, `jobs.lever.co/SLUG`, `jobs.ashbyhq.com/SLUG`):
 
 ```bash
-.venv/bin/python scripts/migrate_ats_companies.py ../personal-use/data/jobs.db
+.venv/bin/python scripts/add_ats_companies.py greenhouse:stripe lever:ramp ashby:openai
+# or from a file, one "platform,slug" per line:
+.venv/bin/python scripts/add_ats_companies.py boards.txt
 ```
 
-Expect `Supabase now tracks 7745 ATS boards.` Without this the pipeline still
-works, it just only sees the 6 no-slug sources (RemoteOK, WWR, HN, Remotive,
-Jobicy, newsletters) instead of also polling per-company boards.
+It verifies each board is live before saving and is safe to re-run. Build the
+list over time as you spot companies you'd apply to.
+
+> If you ever have a bulk SQLite cache of boards from another tool, there's
+> also `scripts/migrate_ats_companies.py path/to/jobs.db`.
 
 ---
 
@@ -245,21 +258,20 @@ variable, not a stack trace.
 
 **First-run order:**
 
-1. **Settings tab** → either upload your resume (PDF/DOCX/TXT) under "Fill
-   from a CV" and let DeepSeek extract your name, headline, and background —
-   or fill those in by hand. Either way, review what's in the form before
-   clicking **Save**; the CV upload only pre-fills the fields, it doesn't
-   save anything on its own.
+1. **Settings tab (optional).** Drafting already writes from your five
+   per-role resumes in `app/profiles.py`, picking the one that fits each job,
+   so you can skip this and go straight to a run. Use Settings only to override
+   your name/headline, add extra background the resumes don't cover, set tone,
+   or change the daily send cap. (The "Fill from a CV" upload still works if
+   you'd rather drive a single profile from one file — it only pre-fills the
+   form, nothing saves until you click **Save**.)
 
-   > This is the ceiling on what DeepSeek can say about you. It is instructed
-   > never to invent experience, so a thin profile produces a thin email, and
-   > the CV extraction is instructed the same way — it summarizes what's in
-   > your resume, it doesn't embellish it. Paste/upload real detail — roles,
-   > what you built, tools, results.
+   > DeepSeek never invents experience: it writes only from your resume
+   > profiles plus anything you add here.
 
 2. **Dashboard** → set "New companies to enrich" to `5` for a first test →
-   **Run now**. Watch the live log. First run takes a few minutes (it polls
-   7.7k ATS boards).
+   **Run now**. Watch the live log. A first run takes a few minutes (longer if
+   you've added a lot of ATS boards to poll).
 
 3. **Review Queue** → read what DeepSeek wrote. Edit the subject/body inline if
    you want. **Approve** the good ones, **Reject** the rest.
@@ -284,14 +296,16 @@ CLI alternative to the Run button:
 
 ### 8a. Get the code into a Git repo
 
-The parent folder has your personal data in it, so publish **only this
-subfolder**:
+This folder is already a git repo. It contains your resumes
+(`resume_assets/`), so the GitHub repo **must be private**. `.env` and
+`client_secret.json` are gitignored; your resume PDFs are not, so they will be
+committed — which is fine for a private repo, and a private repo is what you
+want here.
 
 ```bash
-cd /Users/lakshaysharma/Downloads/gtm-job-scraper/outreach-pipeline
-git init
+cd /Users/hemant/Desktop/personal/scraper
 git add .
-git commit -m "Outreach pipeline"
+git commit -m "Retarget to early-career engineering roles"
 ```
 
 Check nothing secret got staged before you push:
@@ -335,7 +349,7 @@ git push -u origin main
    `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `DEEPSEEK_API_KEY`, `DEEPSEEK_MODEL`,
    `ENRICH_API_KEY`, `PROSPEO_API_KEY`, `GOOGLE_CLIENT_ID`,
    `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`, `SENDER_EMAIL`,
-   `DASHBOARD_PASSWORD`, `SESSION_SECRET`, `MAX_SENDS_PER_RUN`,
+   `DASHBOARD_PASSWORD`, `SESSION_SECRET`, `LOCATION_MODE`, `MAX_SENDS_PER_RUN`,
    `MAX_CONTACTS_PER_COMPANY`, and `PYTHON_VERSION=3.11.9`.
 
 4. **Create Web Service**. First build takes ~3 minutes.
@@ -377,8 +391,9 @@ emails a day is exactly what trips spam filters.
 | No refresh token printed | Google only issues one on first consent. Revoke at [myaccount.google.com/permissions](https://myaccount.google.com/permissions), re-run. |
 | Gmail worked, now `invalid_grant` | Testing-mode refresh tokens die after 7 days. **Publish App** on the consent screen, then re-run `gmail_auth.py`. |
 | Dashboard says Gmail not connected | Normal until step 5 is done. Fetch/enrich/draft all still work. |
-| "no candidate profile saved yet" | Fill in **Settings** → Background. Drafting is skipped without it. |
-| 0 jobs fetched | Run `scripts/migrate_ats_companies.py`, and check the Supabase keys are the service_role pair. |
+| Wrong resume/framing on an email | Each job is tagged with a resume track (`role_category`). Tune the matching in `scraper/keywords.py` and the profile text in `app/profiles.py`. |
+| 0 jobs fetched | The 6 default boards should always return some — check the Supabase keys are the `service_role` pair. Add company ATS boards with `scripts/add_ats_companies.py` to widen coverage. |
+| Jobs fetched but 0 matched | The filter is deliberately strict (early-career engineering only). Loosen or add terms in `scraper/keywords.py`, then run `python3 -m pytest -q`. |
 | Drafts created but all contacts are `careers@` | Normal for small companies with no named person in enrich.so. Those are role inboxes, still worth sending to, but lower priority. |
 | Render deploy fails on build | Set `PYTHON_VERSION=3.11.9` in Environment. |
 | Render service sleeps mid-run | You're on Free. Upgrade to Starter. |

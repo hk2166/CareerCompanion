@@ -1,10 +1,10 @@
-"""Tracks GTM/growth newsletters and Substacks (config.NEWSLETTER_FEEDS) for
+"""Tracks engineering/startup newsletters and Substacks (config.NEWSLETTER_FEEDS) for
 hiring-announcement mentions.
 
 Unlike the ATS/job-board sources, a newsletter issue is free-text prose, not
 a structured job posting -- there's no reliable way to extract a clean
 company name from it. So this doesn't try: it flags newsletter issues that
-mention hiring language ("we're hiring", "open role", ...) near a GTM/growth
+mention hiring language ("we're hiring", "open role", ...) near a engineering/startup
 keyword, using the matched sentence as the posting "title" (so it flows
 through the same filter.matches() pipeline as every other source) and the
 newsletter issue's own URL as the posting URL -- you read the actual
@@ -44,7 +44,7 @@ def _strip_html(raw):
 
 
 def _find_matching_snippet(text):
-    """Scan roughly sentence-by-sentence for a GTM/growth keyword hit that
+    """Scan roughly sentence-by-sentence for a engineering/startup keyword hit that
     isn't vetoed by NEGATIVE_KEYWORDS/SENIORITY_NEGATIVE_KEYWORDS -- mirrors
     sources/hackernews.py's per-line scan, adapted for prose."""
     for chunk in re.split(r"(?<=[.!?])\s+|\n+", text):

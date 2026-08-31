@@ -5,13 +5,28 @@
 <h1>Companies</h1>
 <p class="sub">Every company the pipeline has seen. <code>outreach_state</code> is what stops the same company being contacted twice.</p>
 
+<div class="row" style="margin-bottom:18px; gap:8px">
+  <span class="muted" style="font-size:13px">Track:</span>
+  {% for t in ['all','dev','ai_ml','data','robotics','startup'] %}
+    <a class="btn ghost {% if track==t %}active{% endif %}"
+       href="/companies?track={{ t }}"
+       {% if track==t %}style="color:var(--text);border-color:var(--accent)"{% endif %}>
+      {% if t=='all' %}All{% else %}{{ track_labels.get(t, t) }}{% endif %}
+    </a>
+  {% endfor %}
+</div>
+
 <div class="panel">
 {% if companies %}
 <table>
-  <tr><th>Company</th><th>Domain</th><th>State</th><th>Found via</th><th>Last updated</th></tr>
+  <tr><th>Company</th><th>Track</th><th>Domain</th><th>State</th><th>Found via</th><th>Last updated</th></tr>
   {% for c in companies %}
   <tr>
     <td><strong>{{ c.name }}</strong>{% if c.notes %}<div class="muted" style="font-size:12px">{{ c.notes }}</div>{% endif %}</td>
+    <td>
+      {% for t in c.tracks %}<span class="tag {{ t }}">{{ track_labels.get(t, t) }}</span> {% endfor %}
+      {% if not c.tracks %}<span class="muted">-</span>{% endif %}
+    </td>
     <td>{% if c.domain %}<a href="https://{{ c.domain }}" target="_blank" rel="noopener">{{ c.domain }}</a>{% else %}<span class="muted">-</span>{% endif %}</td>
     <td>
       <span class="tag {% if c.outreach_state=='contacted' %}ok{% elif c.outreach_state in ['no_contact','skipped'] %}bad{% else %}warn{% endif %}">

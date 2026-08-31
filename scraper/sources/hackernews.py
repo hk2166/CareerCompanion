@@ -70,10 +70,11 @@ def _extract_company(first_line):
 
 def _find_role_line(text):
     """Scan line by line rather than the whole comment: HN hiring comments
-    routinely list a company's *other* open roles (engineer, designer, etc.)
-    alongside a genuine GTM/sales line in the same post. Checking negative
-    keywords against the whole blob would let "engineer" mentioned anywhere
-    veto a real "Account Executive" line elsewhere in the same comment."""
+    routinely list a company's *other* open roles (sales, senior positions,
+    etc.) alongside a genuine entry-level engineering line in the same post.
+    Checking negative keywords against the whole blob would let a "senior" or
+    "sales" mention anywhere veto a real "Software Engineer Intern" line
+    elsewhere in the same comment."""
     for line in text.split("\n"):
         line_l = line.lower().strip()
         if not line_l:

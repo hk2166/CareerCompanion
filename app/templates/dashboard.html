@@ -6,9 +6,10 @@
 <p class="sub">Fetch jobs, find CEO / CTO / HR contacts, let DeepSeek draft, then review before anything sends.</p>
 
 {% if not profile_set %}
-<div class="banner warn">
-  No candidate profile saved yet, so drafting is skipped.
-  <a href="/settings">Fill in Settings</a> first so DeepSeek knows who it is writing as.
+<div class="banner ok">
+  Drafting uses your five per-role resumes automatically (dev, AI/ML, data, robotics, startup),
+  picking the one that fits each job. Tweaking tone or adding context in
+  <a href="/settings">Settings</a> is optional.
 </div>
 {% endif %}
 

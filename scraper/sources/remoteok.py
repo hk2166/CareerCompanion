@@ -5,9 +5,10 @@ SOURCE_NAME = "remoteok"
 
 # RemoteOK's plain /api only returns the latest ~100 postings across all
 # categories. Tag-filtered endpoints return a different latest-~100 window
-# specific to that tag -- combining them roughly triples unique coverage
-# (tested: 100 -> 303 unique postings).
-TAGS = ["sales", "marketing", "growth", "exec", "saas"]
+# specific to that tag -- combining them roughly triples unique coverage.
+# Tags retuned for the early-career engineering mission (the old GTM-era
+# sales/marketing/growth tags fetched exactly the roles the filter rejects).
+TAGS = ["dev", "engineer", "python", "javascript", "data science", "machine learning"]
 
 
 def _fetch(url):

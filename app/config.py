@@ -37,12 +37,21 @@ def _require(name):
 
 
 # --- Supabase -------------------------------------------------------------
-SUPABASE_URL = os.environ.get("SUPABASE_URL", "").strip()
+# Accept the Next.js-style name too: the same project URL often already lives
+# under NEXT_PUBLIC_SUPABASE_URL in an existing .env.
+SUPABASE_URL = (os.environ.get("SUPABASE_URL")
+                or os.environ.get("NEXT_PUBLIC_SUPABASE_URL", "")).strip()
 # Service-role key: server-side only, bypasses row-level security. Never ship
 # this to a browser -- this app never sends it past the backend.
 SUPABASE_SERVICE_KEY = os.environ.get("SUPABASE_SERVICE_KEY", "").strip()
 
-# --- DeepSeek (drafting) ---------------------------------------------------
+# --- Anthropic (drafting, preferred when set) ------------------------------
+# When ANTHROPIC_API_KEY is present, Claude writes the emails (app/llm.py);
+# DeepSeek below stays as the fallback provider.
+ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+ANTHROPIC_MODEL = os.environ.get("ANTHROPIC_MODEL", "claude-opus-5").strip()
+
+# --- DeepSeek (drafting fallback) ------------------------------------------
 DEEPSEEK_API_KEY = os.environ.get("DEEPSEEK_API_KEY", "").strip()
 DEEPSEEK_MODEL = os.environ.get("DEEPSEEK_MODEL", "deepseek-chat").strip()
 DEEPSEEK_BASE_URL = "https://api.deepseek.com"
@@ -62,6 +71,15 @@ SENDER_EMAIL = os.environ.get("SENDER_EMAIL", "").strip()
 # not be world-open once deployed on a public Render URL.
 DASHBOARD_PASSWORD = os.environ.get("DASHBOARD_PASSWORD", "").strip()
 SESSION_SECRET = os.environ.get("SESSION_SECRET", "").strip() or "dev-only-insecure-secret"
+
+# --- Targeting ------------------------------------------------------------
+# Location filter applied to scraped postings:
+#   all              -> keep everything, only tag location (default)
+#   remote           -> keep only remote roles
+#   india            -> keep only India-based (or India-remote) roles
+#   india_or_remote  -> keep India or remote roles, drop clearly-foreign onsite
+# See scraper/fetch.filter_postings. Default "all" so nothing is dropped.
+LOCATION_MODE = os.environ.get("LOCATION_MODE", "all").strip().lower()
 
 # --- Safety rails ---------------------------------------------------------
 # Hard ceiling on sends per run, independent of the dashboard setting.

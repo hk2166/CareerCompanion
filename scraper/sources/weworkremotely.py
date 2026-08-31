@@ -3,9 +3,12 @@ from scraper.sources.util import safe_get
 
 SOURCE_NAME = "weworkremotely"
 
+# Engineering categories (retuned from the old GTM-era sales/marketing feeds).
 FEEDS = [
-    "https://weworkremotely.com/categories/remote-sales-and-marketing-jobs.rss",
-    "https://weworkremotely.com/categories/remote-management-and-finance-jobs.rss",
+    "https://weworkremotely.com/categories/remote-full-stack-programming-jobs.rss",
+    "https://weworkremotely.com/categories/remote-back-end-programming-jobs.rss",
+    "https://weworkremotely.com/categories/remote-front-end-programming-jobs.rss",
+    "https://weworkremotely.com/categories/remote-devops-sysadmin-jobs.rss",
     "https://weworkremotely.com/categories/all-other-remote-jobs.rss",
 ]
 

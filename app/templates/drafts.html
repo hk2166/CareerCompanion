@@ -3,13 +3,36 @@
 {% block body %}
 
 <h1>Review Queue</h1>
-<p class="sub">DeepSeek drafted these. Edit anything you want, approve what is good, then send. Nothing leaves without your approval.</p>
+<p class="sub">DeepSeek drafted these and the guard layer fact-checked them. A red banner on a draft means the guard found something to double-check. Edit anything you want, approve what is good, then send. Nothing leaves without your approval.</p>
+
+<div class="banner ok" id="sendbanner" style="display:none">
+  Sending approved drafts in the background, paced 20&ndash;45s apart to protect
+  your Gmail reputation. <span id="sendprogress"></span>
+</div>
+<script>
+async function pollSend() {
+  try {
+    const r = await fetch('/send-approved/status');
+    if (!r.ok) return;
+    const s = await r.json();
+    const banner = document.getElementById('sendbanner');
+    if (s.running || (s.summary && new URLSearchParams(location.search).has('sending'))) {
+      banner.style.display = '';
+      const last = (s.log || []).slice(-1)[0] || '';
+      document.getElementById('sendprogress').textContent =
+        s.running ? last : ('Done: ' + ((s.summary || {}).detail || ''));
+    }
+    if (s.running) setTimeout(pollSend, 4000);
+  } catch (e) { /* transient */ }
+}
+pollSend();
+</script>
 
 <div class="row" style="margin-bottom:18px; justify-content:space-between">
   <div class="row">
     {% for s in ['pending_review','approved','sent','failed','rejected','all'] %}
       <a class="btn ghost {% if status_filter==s %}active{% endif %}"
-         href="/drafts?status_filter={{ s }}"
+         href="/drafts?status_filter={{ s }}&track={{ track }}"
          {% if status_filter==s %}style="color:var(--text);border-color:var(--accent)"{% endif %}>
         {{ s.replace('_',' ') }}
         {% if s != 'all' %}<span class="muted">{{ counts.get(s, 0) }}</span>{% endif %}
@@ -18,10 +41,22 @@
   </div>
   {% if counts.get('approved', 0) %}
   <form method="post" action="/send-approved"
-        onsubmit="return confirm('Send all {{ counts.get('approved',0) }} approved emails now?')">
+        onsubmit="return confirm('Send all {{ counts.get('approved',0) }} approved emails? They go out paced 20-45s apart in the background, up to your daily cap.')">
     <button class="ok" type="submit">Send all approved ({{ counts.get('approved',0) }})</button>
   </form>
   {% endif %}
+</div>
+
+<div class="row" style="margin-bottom:18px; gap:8px">
+  <span class="muted" style="font-size:13px">Track:</span>
+  {% for t in ['all','dev','ai_ml','data','robotics','startup'] %}
+    <a class="btn ghost {% if track==t %}active{% endif %}"
+       href="/drafts?status_filter={{ status_filter }}&track={{ t }}"
+       {% if track==t %}style="color:var(--text);border-color:var(--accent)"{% endif %}>
+      {% if t=='all' %}All{% else %}{{ track_labels.get(t, t) }}{% endif %}
+      {% if t != 'all' %}<span class="muted">{{ track_counts.get(t, 0) }}</span>{% endif %}
+    </a>
+  {% endfor %}
 </div>
 
 {% if not drafts %}
@@ -37,6 +72,7 @@
       {% if d.verified %}<span class="tag ok">verified email</span>
       {% else %}<span class="tag warn">unverified</span>{% endif %}
       <span class="tag {{ 'ok' if d.status=='sent' else ('bad' if d.status in ['failed','rejected'] else 'warn') }}">{{ d.status.replace('_',' ') }}</span>
+      {% if d.role_category %}<span class="tag {{ d.role_category }}">{{ track_labels.get(d.role_category, d.role_category) }}</span>{% endif %}
       <div class="muted" style="font-size:13px; margin-top:5px">
         {{ d.contact_name or '(no name)' }}{% if d.contact_title %}, {{ d.contact_title }}{% endif %}
         &middot; {{ d.contact_email }}
@@ -48,6 +84,10 @@
               {% else %}{{ d.job_title }}{% endif %}
       </div>
       {% endif %}
+      <div class="muted" style="font-size:13px">
+        Attaches on send: {{ resume_files.get(d.role_category or 'dev', '').split('/')[-1] }}
+        (recipient sees Hemant_Yadav_Resume.pdf)
+      </div>
     </div>
   </div>
 

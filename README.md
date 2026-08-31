@@ -1,13 +1,21 @@
-# Outreach Pipeline
+# Job Outreach Pipeline
 
-Automated job-outreach system. Fetches GTM-relevant job postings, finds the
-CEO / CTO / HR contact at each hiring company, has DeepSeek draft a personalized
-email per contact, and sends via Gmail **after you approve each one** in a
-dashboard. State lives in Supabase so nobody gets contacted twice.
+Automated job-search outreach for early-career engineering roles. Fetches
+internship / new-grad / entry-level postings across five tracks — software,
+AI/ML, data, robotics, and startup — finds the CEO / CTO / HR contact at each
+hiring company, tags every job with the **resume track that fits it** and has
+DeepSeek draft a personalized application email from that resume, then sends via
+Gmail **after you approve each one** in a dashboard. State lives in Supabase so
+nobody gets contacted twice.
 
 ```
-fetch jobs → find contacts → DeepSeek drafts → YOU APPROVE → Gmail sends
+fetch jobs → tag role track → find contacts → DeepSeek drafts (right resume) → YOU APPROVE → Gmail sends
 ```
+
+**Targeting** is tuned in [`scraper/keywords.py`](scraper/keywords.py) and the
+five candidate profiles live in [`app/profiles.py`](app/profiles.py), generated
+from the resumes in `resume_assets/`. Location scope is controlled by the
+`LOCATION_MODE` env var (`all` by default — tag but never drop).
 
 **Full setup instructions: [SETUP.md](SETUP.md)** — credentials, running on a
 Mac, and deploying to Render.
@@ -34,12 +42,27 @@ opens the existing tab instead of starting a second copy.
 ## Stack
 
 FastAPI (API + server-rendered dashboard, one service) · Supabase (Postgres) ·
-DeepSeek `deepseek-chat` for drafting (OpenAI-compatible API) · enrich.so +
-Prospeo for contact discovery · Gmail API for sending · deploys to Render.
+**Claude (`claude-opus-5`) for drafting and CV parsing** via the Anthropic SDK,
+with DeepSeek as fallback when no Anthropic key is set (`app/llm.py`) ·
+`candidate_memory.md` as extra drafting ground truth, with a GitHub-synced
+projects block (`scripts/refresh_memory.py`) · enrich.so + Prospeo for contact
+discovery · Gmail API for sending · deploys to Render.
+
+## Sources
+
+15 total: per-company ATS boards (Greenhouse, Lever, Ashby, Workable,
+SmartRecruiters, Breezy — add yours with `scripts/add_ats_companies.py`) plus
+RemoteOK, WeWorkRemotely, HN "who is hiring", Remotive, Jobicy, **The Muse**
+(pre-filtered Entry Level / Internship), **Arbeitnow**, **Himalayas**, and
+optional newsletter RSS feeds.
 
 ## Safety
 
-Nothing sends without a human clicking Approve. Two independent caps
-(`daily_send_cap` in the dashboard, `MAX_SENDS_PER_RUN` in env) limit volume.
-DeepSeek is instructed never to invent experience, and scraped job text is
-passed to it as untrusted data.
+Nothing sends without a human clicking Approve. Every DeepSeek draft passes a
+**guard layer** (`app/guard.py`): any number not present in the resume profile
+or job posting, claimed years of experience, placeholder text, invented
+recipient names, and AI-cliché phrasing are caught, retried once with
+feedback, and flagged in red for the reviewer if they persist. Two independent
+caps (`daily_send_cap` in the dashboard, `MAX_SENDS_PER_RUN` in env) limit
+volume, and batch sends are paced 20–45s apart to protect your Gmail
+reputation. Scraped job text is passed to DeepSeek as untrusted data.

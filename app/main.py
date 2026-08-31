@@ -15,12 +15,12 @@ from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
-from app import config, store, sender, gmail_client, cv_parser
+from app import config, store, sender, gmail_client, cv_parser, profiles, llm
 from app.pipeline import run_pipeline
 
 BASE_DIR = Path(__file__).resolve().parent
 
-app = FastAPI(title="GTM Outreach Pipeline")
+app = FastAPI(title="Job Outreach Pipeline")
 app.add_middleware(SessionMiddleware, secret_key=config.SESSION_SECRET,
                    same_site="lax", https_only=False)
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
@@ -37,6 +37,10 @@ def config_error_handler(request: Request, exc: RuntimeError):
 # render.yaml, which pins --workers 1 so this stays truthful.
 _run_state = {"running": False, "log": [], "summary": None, "error": None}
 _run_lock = threading.Lock()
+
+# Same pattern for the paced batch send (20-45s between emails means a full
+# batch takes many minutes -- it must not run inside a request).
+_send_state = {"running": False, "log": [], "summary": None}
 
 
 # ── Auth ──────────────────────────────────────────────────────────────────
@@ -98,26 +102,44 @@ def dashboard(request: Request):
         "gmail_ok": gmail_ok,
         "gmail_detail": gmail_detail,
         "profile_set": bool((settings.get("resume_summary") or "").strip()),
-        "model": config.DEEPSEEK_MODEL,
+        "model": llm.active_model(),
     })
 
 
 @app.get("/drafts", response_class=HTMLResponse)
-def drafts_page(request: Request, status_filter: str = "pending_review"):
+def drafts_page(request: Request, status_filter: str = "pending_review",
+                track: str = "all"):
     if not _authed(request):
         return RedirectResponse("/login", status_code=303)
     rows = store.draft_queue(
-        status=None if status_filter == "all" else status_filter, limit=200)
-    return templates.TemplateResponse(request, "drafts.html", {"drafts": rows, "status_filter": status_filter,
+        status=None if status_filter == "all" else status_filter,
+        track=None if track == "all" else track,
+        limit=200)
+    return templates.TemplateResponse(request, "drafts.html", {
+        "drafts": rows,
+        "status_filter": status_filter,
+        "track": track,
         "counts": store.count_drafts_by_status(),
+        "track_counts": store.count_drafts_by_track(),
+        "track_labels": profiles.TRACK_LABELS,
+        "resume_files": profiles.RESUME_FILES,
     })
 
 
 @app.get("/companies", response_class=HTMLResponse)
-def companies_page(request: Request):
+def companies_page(request: Request, track: str = "all"):
     if not _authed(request):
         return RedirectResponse("/login", status_code=303)
-    return templates.TemplateResponse(request, "companies.html", {"companies": store.list_companies(300),
+    companies = store.list_companies(300)
+    tracks_map = store.company_tracks([c["id"] for c in companies])
+    for c in companies:
+        c["tracks"] = tracks_map.get(c["id"], [])
+    if track != "all":
+        companies = [c for c in companies if track in c["tracks"]]
+    return templates.TemplateResponse(request, "companies.html", {
+        "companies": companies,
+        "track": track,
+        "track_labels": profiles.TRACK_LABELS,
     })
 
 
@@ -203,16 +225,43 @@ def reject_draft(request: Request, draft_id: int):
 @app.post("/drafts/{draft_id}/send")
 def send_one(request: Request, draft_id: int):
     _guard(request)
-    ok, detail = sender.send_draft(draft_id)
+    ok, detail = sender.send_single(draft_id)
     return RedirectResponse(
         f"/drafts?status_filter={'sent' if ok else 'approved'}", status_code=303)
 
 
+def _background_send():
+    _send_state.update(running=True, log=[], summary=None)
+    try:
+        summary = sender.send_approved_batch(
+            log=lambda m: _send_state["log"].append(str(m)))
+        _send_state["summary"] = summary
+        _send_state["log"].append(summary.get("detail", ""))
+    except Exception as e:
+        _send_state["log"].append(f"batch send failed: {e}")
+    finally:
+        _send_state["running"] = False
+
+
 @app.post("/send-approved")
 def send_approved(request: Request):
+    """Kicks off the paced batch send in the background and returns
+    immediately -- with 20-45s between emails a batch takes minutes, and the
+    per-draft statuses update live in the review queue as they go out."""
     _guard(request)
-    sender.send_approved_batch()
-    return RedirectResponse("/drafts?status_filter=sent", status_code=303)
+    if not _send_state["running"]:
+        threading.Thread(target=_background_send, daemon=True).start()
+    return RedirectResponse("/drafts?status_filter=approved&sending=1", status_code=303)
+
+
+@app.get("/send-approved/status")
+def send_status(request: Request):
+    _guard(request)
+    return JSONResponse({
+        "running": _send_state["running"],
+        "log": _send_state["log"][-30:],
+        "summary": _send_state["summary"],
+    })
 
 
 # ── Pipeline run ──────────────────────────────────────────────────────────

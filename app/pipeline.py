@@ -42,9 +42,14 @@ def run_pipeline(*, do_enrich=True, do_draft=True, company_limit=25, log=None):
         summary["jobs_fetched"] = len(raw)
         _log(f"Total postings fetched: {len(raw)}")
 
-        matched = filter_postings(raw)
+        matched = filter_postings(raw, location_mode=config.LOCATION_MODE)
         summary["jobs_matched"] = len(matched)
-        _log(f"Matched the GTM filter: {len(matched)}")
+        by_track = {}
+        for m in matched:
+            by_track[m["role_category"]] = by_track.get(m["role_category"], 0) + 1
+        track_breakdown = ", ".join(f"{k}:{v}" for k, v in sorted(by_track.items()))
+        _log(f"Matched the early-career engineering filter: {len(matched)}"
+             f"{f' ({track_breakdown})' if track_breakdown else ''}")
 
         # ── 2. Store new jobs + companies ────────────────────────────────
         if matched:
@@ -70,6 +75,7 @@ def run_pipeline(*, do_enrich=True, do_draft=True, company_limit=25, log=None):
                     "location": posting["location"],
                     "url": posting["url"],
                     "posted_at": posting["posted_at"],
+                    "role_category": posting["role_category"],
                     "seniority_signal": posting["seniority_signal"],
                     "posting_email": posting["posting_email"],
                     "description": posting["description"],
@@ -88,18 +94,19 @@ def run_pipeline(*, do_enrich=True, do_draft=True, company_limit=25, log=None):
                 _log("No companies awaiting enrichment.")
 
         # ── 4. Draft ─────────────────────────────────────────────────────
+        # Each posting is drafted from the resume track that fits it (see
+        # app/profiles.py), so drafting works even before anything is filled
+        # into Settings. Dashboard Settings, if present, layer on top.
         if do_draft:
             settings = store.get_settings()
-            if not (settings.get("resume_summary") or "").strip():
-                _log("! Skipping drafting: no candidate profile saved yet. "
-                     "Fill in Settings on the dashboard first.")
+            todo = store.contacts_without_drafts(limit=company_limit * 3)
+            if todo:
+                from app import llm
+                _log(f"Drafting {len(todo)} emails with {llm.active_model()} "
+                     f"(per-role resume profiles + candidate memory)...")
+                summary["drafts_created"] = _draft_for_contacts(todo, settings, _log)
             else:
-                todo = store.contacts_without_drafts(limit=company_limit * 3)
-                if todo:
-                    _log(f"Drafting {len(todo)} emails with {config.DEEPSEEK_MODEL}...")
-                    summary["drafts_created"] = _draft_for_contacts(todo, settings, _log)
-                else:
-                    _log("No contacts awaiting a draft.")
+                _log("No contacts awaiting a draft.")
 
         store.finish_run(run["id"], status="done", log="\n".join(lines)[-8000:], **{
             k: v for k, v in summary.items() if k != "run_id"
@@ -172,7 +179,7 @@ def _draft_for_contacts(contacts, settings, log):
                 continue
 
             job = store.latest_job_for_company(company["id"])
-            subject, body, model = drafter.draft_email(
+            subject, body, model, guard_note = drafter.draft_email(
                 contact=contact, company=company, job=job, settings=settings)
 
             store.insert_draft({
@@ -183,10 +190,15 @@ def _draft_for_contacts(contacts, settings, log):
                 "body": body,
                 "model": model,
                 "status": "pending_review",
+                # Guard violations that survived the retry land in `error` so
+                # the review queue shows them as a banner on the draft.
+                "error": guard_note or None,
             })
             store.set_company_state(company["id"], "drafted")
             created += 1
-            log(f"  [{i}/{len(contacts)}] drafted -> {contact.get('email')}")
+            track = (job or {}).get("role_category") or "dev"
+            flag = " (guard-flagged)" if guard_note else ""
+            log(f"  [{i}/{len(contacts)}] drafted [{track}]{flag} -> {contact.get('email')}")
         except Exception as e:
             log(f"  [{i}/{len(contacts)}] ! draft failed for "
                 f"{contact.get('email')}: {e}")

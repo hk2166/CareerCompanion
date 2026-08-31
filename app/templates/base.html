@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block title %}Outreach Pipeline{% endblock %}</title>
+<title>{% block title %}Job Outreach Pipeline{% endblock %}</title>
 <style>
   :root {
     --bg: #0f1115; --panel: #171a21; --panel-2: #1e222b; --border: #2a2f3a;
@@ -61,6 +61,11 @@
   .tag.ok  { color: var(--ok); border-color: var(--ok); }
   .tag.warn{ color: var(--warn); border-color: var(--warn); }
   .tag.bad { color: var(--bad); border-color: var(--bad); }
+  .tag.dev      { color: #58a6ff; border-color: #1f6feb; }
+  .tag.ai_ml    { color: #bc8cff; border-color: #8957e5; }
+  .tag.data     { color: #3fb950; border-color: #238636; }
+  .tag.robotics { color: #ff9bce; border-color: #bf4b8a; }
+  .tag.startup  { color: #f0883e; border-color: #bd561d; }
   .muted { color: var(--muted); }
   .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
   pre.log { background: #0b0d11; border: 1px solid var(--border); border-radius: 8px;
@@ -75,7 +80,7 @@
 </head>
 <body>
 <header>
-  <span class="brand">Outreach Pipeline</span>
+  <span class="brand">Job Outreach Pipeline</span>
   <nav>
     <a href="/" class="{% if active=='home' %}active{% endif %}">Dashboard</a>
     <a href="/drafts" class="{% if active=='drafts' %}active{% endif %}">Review Queue</a>

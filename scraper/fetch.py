@@ -8,11 +8,12 @@ ephemeral, so anything that must survive a restart lives in Postgres.
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from scraper.filter import matches, seniority_signal
+from scraper.filter import matches, seniority_signal, role_category, location_signal
 from scraper.contact import extract_contact_email
 from scraper.sources import (
     greenhouse, lever, ashby, workable, smartrecruiters, breezy,
     remoteok, weworkremotely, hackernews, remotive, jobicy, newsletters,
+    themuse, arbeitnow, himalayas,
 )
 
 SLUG_FETCHERS = {
@@ -30,6 +31,9 @@ NO_SLUG_SOURCES = [
     ("hackernews", hackernews.fetch_jobs),
     ("remotive", remotive.fetch_jobs),
     ("jobicy", jobicy.fetch_jobs),
+    ("themuse", themuse.fetch_jobs),
+    ("arbeitnow", arbeitnow.fetch_jobs),
+    ("himalayas", himalayas.fetch_jobs),
     ("newsletters", newsletters.fetch_jobs),
 ]
 
@@ -68,24 +72,45 @@ def fetch_all(ats_companies, log=print, max_workers=30):
     return postings
 
 
-def filter_postings(postings):
-    """Applies the same strict GTM-Engineer filter as the personal-use tool,
-    and normalizes each match into the shape the pipeline stores."""
+# Location filter modes for filter_postings(location_mode=...). Default is
+# "all" (tag but never drop) -- for a student, missing a good remote role is
+# worse than seeing an extra onsite one. The tighter modes are opt-in via the
+# LOCATION_MODE env var (wired through app/pipeline.py).
+_LOCATION_KEEP = {
+    "remote": {"remote", "remote (india)"},
+    "india": {"india", "remote (india)"},
+    "india_or_remote": {"india", "remote", "remote (india)"},
+}
+
+
+def filter_postings(postings, location_mode=None):
+    """Keeps only postings that pass the early-career engineering filter and
+    normalizes each into the shape the pipeline stores. Tags every match with
+    its resume track (role_category) and a location signal. location_mode, when
+    set to remote / india / india_or_remote, additionally drops postings whose
+    detected location isn't in scope; the default keeps everything."""
+    keep = _LOCATION_KEEP.get((location_mode or "all").lower())
     out = []
     for p in postings:
         title = p.get("title", "")
         description = p.get("description", "")
+        location = p.get("location", "")
         if not matches(title, description):
+            continue
+        loc_sig = location_signal(location, title, description)
+        if keep is not None and loc_sig not in keep:
             continue
         out.append({
             "source": p.get("source", ""),
             "company_name": (p.get("company") or "").strip(),
             "title": title,
-            "location": p.get("location", ""),
+            "location": location,
+            "location_signal": loc_sig,
             "url": p.get("url", ""),
             "posted_at": str(p.get("posted_at") or ""),
             "uid": p.get("uid", ""),
-            "seniority_signal": seniority_signal(title),
+            "role_category": role_category(title, description),
+            "seniority_signal": seniority_signal(title, description),
             "posting_email": extract_contact_email(description),
             "description": (description or "")[:4000],
         })

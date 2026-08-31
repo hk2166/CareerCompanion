@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Launches the outreach dashboard locally. Run this from anywhere:
 #   ./start.sh
-# Or: bash /Users/lakshaysharma/Downloads/gtm-job-scraper/outreach-pipeline/start.sh
+# Or: bash /Users/hemant/Desktop/personal/scraper/start.sh
 #
 # Safe to run repeatedly -- if the app is already up on this port, it just
 # opens your browser to it instead of starting a second copy.

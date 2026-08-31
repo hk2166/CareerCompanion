@@ -1,7 +1,7 @@
 import threading
 import requests
 
-DEFAULT_HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; gtm-job-scraper/1.0)"}
+DEFAULT_HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; job-scraper/1.0)"}
 TIMEOUT = 10
 
 _local = threading.local()

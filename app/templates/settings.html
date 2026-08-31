@@ -3,7 +3,7 @@
 {% block body %}
 
 <h1>Settings</h1>
-<p class="sub">This is the profile DeepSeek writes from. It never invents experience, so whatever you put here is the ceiling on what it can say about you.</p>
+<p class="sub">Optional. Drafting already uses your five per-role resumes automatically (dev, AI/ML, data, robotics, startup), picking the one that fits each job. Anything you add here layers on top: a name or headline override, extra background the resumes don't cover, and tone. DeepSeek never invents experience.</p>
 
 {% if saved %}<div class="banner ok">Saved.</div>{% endif %}
 {% if cv_notice %}<div class="banner ok">{{ cv_notice }}</div>{% endif %}
@@ -24,28 +24,30 @@
 
 <div class="panel">
 <form method="post" action="/settings">
-  <label>Your name</label>
+  <label>Your name (optional override)</label>
   <input type="text" name="sender_name" value="{{ s.sender_name or '' }}"
-         placeholder="Lakshay Sharma">
+         placeholder="Hemant Yadav">
 
-  <label>Headline (one line, how you'd describe yourself)</label>
+  <label>Headline override (optional, one line)</label>
   <input type="text" name="sender_headline" value="{{ s.sender_headline or '' }}"
-         placeholder="Growth Engineer, outbound systems and GTM automation">
+         placeholder="AI/ML engineer and B.Tech student, ships CV and LLM projects">
 
-  <label>Background — the facts DeepSeek may draw on. Paste your resume summary here, or fill it from a CV above.</label>
-  <textarea name="resume_summary" rows="12"
-            placeholder="Roles, what you built, tools you use, results. Be concrete. DeepSeek will not add anything that is not in here.">{{ s.resume_summary or '' }}</textarea>
+  <label>Extra background (optional) — added on top of the per-role resumes, for anything they don't cover.</label>
+  <textarea name="resume_summary" rows="10"
+            placeholder="Anything extra you want DeepSeek to be able to mention that isn't already in your resumes. Leave blank to rely on the per-role resumes alone.">{{ s.resume_summary or '' }}</textarea>
 
   <label>Tone instructions (optional)</label>
   <textarea name="tone_instructions" rows="4"
-            placeholder="e.g. Direct and plain. No corporate filler. Lead with what I can build for them, not what I want.">{{ s.tone_instructions or '' }}</textarea>
+            placeholder="e.g. Warm and direct. Sound like a curious student, not a salesperson. Lead with a specific project relevant to the role.">{{ s.tone_instructions or '' }}</textarea>
 
   <label>Daily send cap</label>
-  <input type="number" name="daily_send_cap" value="{{ s.daily_send_cap or 25 }}"
+  <input type="number" name="daily_send_cap" value="{{ s.daily_send_cap or 15 }}"
          min="0" max="200" style="width:120px">
   <p class="muted" style="font-size:13px; margin-top:6px">
-    Hard stop on sends per day. Keeping this modest protects your Gmail
-    reputation. There is also an env-level ceiling (`MAX_SENDS_PER_RUN`) per batch.
+    Hard stop on sends per day. For cold outreach from a personal Gmail:
+    ~10/day for the first two weeks, then ramp toward 15&ndash;25. Batch sends are
+    also paced 20&ndash;45s apart automatically. There is an env-level ceiling too
+    (<code>MAX_SENDS_PER_RUN</code>) per batch.
   </p>
 
   <div style="margin-top:20px"><button type="submit">Save</button></div>

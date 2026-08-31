@@ -9,7 +9,9 @@ cannot read your inbox.
 """
 
 import base64
+import mimetypes
 from email.message import EmailMessage
+from pathlib import Path
 
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
@@ -47,9 +49,11 @@ def service():
     return build("gmail", "v1", credentials=_credentials(), cache_discovery=False)
 
 
-def send_email(*, to, subject, body, sender=None):
-    """Sends one plain-text email. Returns the Gmail message id.
-    Raises RuntimeError with a readable message on API failure."""
+def send_email(*, to, subject, body, sender=None, attachments=None):
+    """Sends one plain-text email, optionally with file attachments.
+    attachments: list of (file_path, display_filename) tuples -- the recipient
+    sees display_filename, not the local file name. Returns the Gmail message
+    id. Raises RuntimeError with a readable message on API failure."""
     if not to or "@" not in to:
         raise RuntimeError(f"Invalid recipient address: {to!r}")
 
@@ -58,6 +62,13 @@ def send_email(*, to, subject, body, sender=None):
     msg["Subject"] = subject
     msg["From"] = sender or config.SENDER_EMAIL or "me"
     msg.set_content(body)
+
+    for path, display_name in (attachments or []):
+        data = Path(path).read_bytes()
+        ctype = mimetypes.guess_type(display_name)[0] or "application/octet-stream"
+        maintype, subtype = ctype.split("/", 1)
+        msg.add_attachment(data, maintype=maintype, subtype=subtype,
+                           filename=display_name)
 
     raw = base64.urlsafe_b64encode(msg.as_bytes()).decode()
     try:

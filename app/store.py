@@ -1,8 +1,11 @@
 """All Supabase reads/writes live here, so the rest of the app never
 touches the client directly."""
 
+import functools
+import time
 from datetime import datetime, timezone
 
+import httpx
 from supabase import create_client
 
 from app import config
@@ -16,6 +19,40 @@ def db():
         url, key = config.require_supabase()
         _client = create_client(url, key)
     return _client
+
+
+def _reset_client():
+    """Drop the cached client so the next db() call builds a fresh
+    connection pool -- the fix for a server-side-closed keep-alive."""
+    global _client
+    _client = None
+
+
+_RETRY_ATTEMPTS = 3
+_RETRY_BACKOFF = 1.5  # seconds; grows linearly per attempt
+
+
+def _retryable(fn):
+    """Retry transient connection failures against Supabase.
+
+    The pipeline can spend minutes on enrichment between two Supabase
+    queries; Supabase (or a proxy) closes the idle pooled connection in the
+    meantime, and the next query dies with httpx.RemoteProtocolError
+    'Server disconnected'. That error means the request never reached the
+    server, so retrying on a fresh client is safe -- including for inserts.
+    httpx.TransportError covers the whole family (RemoteProtocolError,
+    ConnectError, ReadError, timeouts)."""
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        for attempt in range(_RETRY_ATTEMPTS):
+            try:
+                return fn(*args, **kwargs)
+            except (httpx.TransportError, ConnectionError):
+                if attempt == _RETRY_ATTEMPTS - 1:
+                    raise
+                _reset_client()
+                time.sleep(_RETRY_BACKOFF * (attempt + 1))
+    return wrapper
 
 
 def _now():
@@ -130,6 +167,11 @@ def insert_jobs(rows):
     return inserted
 
 
+def get_job(job_id):
+    res = db().table("jobs").select("*").eq("id", job_id).limit(1).execute()
+    return (res.data or [None])[0]
+
+
 def latest_job_for_company(company_id):
     res = (db().table("jobs").select("*")
            .eq("company_id", company_id)
@@ -155,15 +197,25 @@ def contacts_for_company(company_id):
 
 
 def contacts_without_drafts(limit=100):
-    """Contacts that have an email but no draft yet."""
+    """Contacts that have an email but no draft yet.
+
+    Bounded: instead of pulling the entire drafts table (which grows without
+    limit), we only ask the drafts table which of THESE candidate contacts
+    already have a draft. Cost scales with the candidate set, not with history.
+    """
     res = (db().table("contacts").select("*")
            .not_.is_("email", "null")
            .limit(1000).execute())
     contacts = [c for c in (res.data or []) if (c.get("email") or "").strip()]
     if not contacts:
         return []
-    drafted = db().table("drafts").select("contact_id").execute()
-    drafted_ids = {d["contact_id"] for d in (drafted.data or [])}
+    ids = [c["id"] for c in contacts]
+    drafted_ids = set()
+    for i in range(0, len(ids), 300):
+        chunk = ids[i:i + 300]
+        d = (db().table("drafts").select("contact_id")
+             .in_("contact_id", chunk).execute())
+        drafted_ids.update(x["contact_id"] for x in (d.data or []))
     return [c for c in contacts if c["id"] not in drafted_ids][:limit]
 
 
@@ -183,10 +235,23 @@ def update_draft(draft_id, patch):
     db().table("drafts").update(patch).eq("id", draft_id).execute()
 
 
-def draft_queue(status=None, limit=200):
+def claim_draft_for_send(draft_id):
+    """Atomically move a draft from 'approved' to 'sending'. Returns the row if
+    THIS call won the claim, or None if the draft wasn't 'approved' anymore
+    (already sent, or claimed by a concurrent request). The conditional update
+    (status='approved' in the WHERE) is what makes it a lock: two interleaved
+    send requests can't both win, so a draft can't be emailed twice."""
+    res = (db().table("drafts").update({"status": "sending"})
+           .eq("id", draft_id).eq("status", "approved").execute())
+    return (res.data or [None])[0]
+
+
+def draft_queue(status=None, track=None, limit=200):
     q = db().table("draft_queue").select("*")
     if status:
         q = q.eq("status", status)
+    if track:
+        q = q.eq("role_category", track)
     res = q.order("created_at", desc=True).limit(limit).execute()
     return res.data or []
 
@@ -197,6 +262,34 @@ def count_drafts_by_status():
     for row in (res.data or []):
         counts[row["status"]] = counts.get(row["status"], 0) + 1
     return counts
+
+
+def count_drafts_by_track():
+    """How many drafts fall under each resume track. Read from the draft_queue
+    view since role_category lives on the joined job, not the draft row."""
+    res = db().table("draft_queue").select("role_category").execute()
+    counts = {}
+    for row in (res.data or []):
+        rc = row.get("role_category") or "dev"
+        counts[rc] = counts.get(rc, 0) + 1
+    return counts
+
+
+def company_tracks(company_ids):
+    """Map company_id -> sorted list of distinct resume tracks across its jobs.
+    Bounded to the given ids (chunked), so it stays cheap for a page of
+    companies rather than scanning the whole jobs table."""
+    ids = list(company_ids)
+    out = {}
+    for i in range(0, len(ids), 300):
+        chunk = ids[i:i + 300]
+        res = (db().table("jobs").select("company_id, role_category")
+               .in_("company_id", chunk).execute())
+        for r in (res.data or []):
+            rc = r.get("role_category")
+            if rc:
+                out.setdefault(r["company_id"], set()).add(rc)
+    return {cid: sorted(v) for cid, v in out.items()}
 
 
 def sent_today_count():
@@ -233,3 +326,18 @@ def get_settings():
 
 def save_settings(patch):
     db().table("app_settings").update(patch).eq("id", 1).execute()
+
+
+# ---------------------------------------------------------------------------
+# Wrap every public function above with the transient-connection retry, so a
+# 'Server disconnected' mid-pipeline recovers instead of failing the run.
+# Applies automatically to any function added later in this module.
+# ---------------------------------------------------------------------------
+import sys as _sys  # noqa: E402
+
+_module = _sys.modules[__name__]
+for _name, _obj in list(vars(_module).items()):
+    if (callable(_obj) and not _name.startswith("_")
+            and getattr(_obj, "__module__", None) == __name__
+            and _name != "db"):
+        setattr(_module, _name, _retryable(_obj))

@@ -50,12 +50,15 @@ create table if not exists jobs (
     location         text,
     url              text,
     posted_at        text,
-    seniority_signal text,
+    role_category    text,   -- resume track: dev | ai_ml | data | robotics | startup
+    seniority_signal text,   -- internship | entry/new-grad | ''
     posting_email    text,
     description      text,
     first_seen       timestamptz default now()
 );
 create index if not exists idx_jobs_company on jobs (company_id);
+-- Additive for databases created before role_category existed (safe to re-run).
+alter table jobs add column if not exists role_category text;
 
 -- ---------------------------------------------------------------------------
 -- contacts: the CEO / CTO / HR people found per company.
@@ -129,7 +132,7 @@ create table if not exists app_settings (
     sender_headline    text default '',
     resume_summary     text default '',
     tone_instructions  text default '',
-    daily_send_cap     int  default 25,
+    daily_send_cap     int  default 15,  -- safe cold-outreach volume for a personal Gmail
     auto_draft         boolean default true,
     constraint single_row check (id = 1)
 );
@@ -155,7 +158,8 @@ select
     co.name         as company_name,
     co.domain       as company_domain,
     j.title         as job_title,
-    j.url           as job_url
+    j.url           as job_url,
+    j.role_category as role_category
 from drafts d
 join contacts  c  on c.id  = d.contact_id
 join companies co on co.id = d.company_id
