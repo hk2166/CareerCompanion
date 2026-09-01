@@ -1,0 +1,82 @@
+"""Candidate memory: loading, and the GitHub-sync marker surgery -- the sync
+must only ever rewrite the block between the markers."""
+
+from app import memory
+
+
+FAKE_REPOS = [
+    {"name": "PixaByte", "fork": False, "language": "Python",
+     "stargazers_count": 3, "topics": ["fastapi", "esp32"],
+     "description": "Video to ESP32 frames", "html_url": "https://github.com/hk2166/PixaByte"},
+    {"name": "some-fork", "fork": True, "language": "C",
+     "stargazers_count": 0, "topics": [], "description": "",
+     "html_url": "https://github.com/hk2166/some-fork"},
+    {"name": "LiveSync", "fork": False, "language": "TypeScript",
+     "stargazers_count": 0, "topics": [], "description": None,
+     "html_url": "https://github.com/hk2166/LiveSync"},
+]
+
+
+def test_sync_replaces_only_marker_block(tmp_path, monkeypatch):
+    f = tmp_path / "candidate_memory.md"
+    f.write_text(
+        "# Memory\n\nHand-written intro stays.\n\n"
+        f"{memory._GH_START}\nold generated stuff\n{memory._GH_END}\n\n"
+        "Hand-written outro stays too.\n")
+    monkeypatch.setattr(memory, "MEMORY_FILE", f)
+    monkeypatch.setattr(memory, "_fetch_repos", lambda u, timeout=15: FAKE_REPOS)
+
+    ok, detail = memory.sync_github("hk2166")
+    assert ok, detail
+    text = f.read_text()
+    assert "Hand-written intro stays." in text
+    assert "Hand-written outro stays too." in text
+    assert "old generated stuff" not in text
+    assert "PixaByte" in text and "LiveSync" in text
+    assert "some-fork" not in text  # forks excluded
+
+
+def test_sync_appends_section_when_markers_missing(tmp_path, monkeypatch):
+    f = tmp_path / "candidate_memory.md"
+    f.write_text("# Memory\n\nJust notes.\n")
+    monkeypatch.setattr(memory, "MEMORY_FILE", f)
+    monkeypatch.setattr(memory, "_fetch_repos", lambda u, timeout=15: FAKE_REPOS)
+
+    ok, _ = memory.sync_github("hk2166")
+    assert ok
+    text = f.read_text()
+    assert memory._GH_START in text and memory._GH_END in text
+    assert "Just notes." in text
+
+
+def test_sync_failure_is_graceful(tmp_path, monkeypatch):
+    f = tmp_path / "candidate_memory.md"
+    f.write_text("# Memory\n")
+    monkeypatch.setattr(memory, "MEMORY_FILE", f)
+
+    def boom(u, timeout=15):
+        raise RuntimeError("network down")
+    monkeypatch.setattr(memory, "_fetch_repos", boom)
+
+    ok, detail = memory.sync_github("hk2166")
+    assert not ok and "network down" in detail
+    assert f.read_text() == "# Memory\n"  # untouched on failure
+
+
+def test_load_memory_caps_length(tmp_path, monkeypatch):
+    f = tmp_path / "candidate_memory.md"
+    f.write_text("x" * 20000)
+    monkeypatch.setattr(memory, "MEMORY_FILE", f)
+    assert len(memory.load_memory()) == memory.MAX_PROMPT_CHARS
+
+
+def test_load_memory_missing_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(memory, "MEMORY_FILE", tmp_path / "nope.md")
+    assert memory.load_memory() == ""
+
+
+def test_real_memory_file_exists_and_loads():
+    # The repo's actual memory file must exist and contain the GitHub block.
+    text = memory.load_memory()
+    assert "Hemant" in text
+    assert "github.com/hk2166" in text
