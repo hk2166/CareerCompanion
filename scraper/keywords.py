@@ -14,14 +14,14 @@
 # restrictions were removed on request (2026) once real data showed they
 # were silently cutting matches from ~570 postings/run down to ~4.
 
-# -- GTM Engineer / technical-GTM roles (primary target) --
+# -- STRICT default (2026-09-01, on request): GTM Engineer / Growth Engineer
+# titles ONLY. Everything else (RevOps, sales leadership, marketing ops,
+# demand gen, ...) was producing low-quality matches -- fewer, higher-quality
+# results is the deliberate trade. Word-boundary matching means seniority
+# prefixes still pass ("Senior GTM Engineer", "Growth Engineer II") -- the
+# strictness is about the ROLE, not the level.
 GTM_ENGINEER_KEYWORDS = [
-    "gtm engineer", "growth engineer", "revenue engineer",
-    "marketing engineer", "martech engineer", "marketing automation engineer",
-    "revops engineer", "revenue operations engineer", "sales automation engineer",
-    "growth hacker", "no-code engineer", "no code engineer",
-    "workflow automation specialist", "outbound automation",
-    "growth ops engineer", "marketing ops engineer",
+    "gtm engineer", "growth engineer",
 ]
 # NOTE: deliberately NOT included as bare phrases -- "automation engineer",
 # "workflow engineer", "ai agent engineer" are generic terms used across
@@ -32,7 +32,23 @@ GTM_ENGINEER_KEYWORDS = [
 # of these terms are kept above. This is a precision fix, unrelated to the
 # seniority/experience question above -- kept as-is.
 
-# -- Go-to-market / GTM (secondary/adjacent -- still the same role family) --
+# ---------------------------------------------------------------------------
+# PARKED lists below: no longer part of TITLE_KEYWORDS (strict default above).
+# To widen the net again, add any of them back into TITLE_KEYWORDS at the
+# bottom of this file.
+# ---------------------------------------------------------------------------
+
+# -- Broader technical-GTM titles (parked) --
+ADJACENT_ENGINEER_KEYWORDS = [
+    "revenue engineer",
+    "marketing engineer", "martech engineer", "marketing automation engineer",
+    "revops engineer", "revenue operations engineer", "sales automation engineer",
+    "growth hacker", "no-code engineer", "no code engineer",
+    "workflow automation specialist", "outbound automation",
+    "growth ops engineer", "marketing ops engineer",
+]
+
+# -- Go-to-market / GTM (parked) --
 GTM_KEYWORDS = [
     "gtm specialist", "gtm ops", "gtm associate", "gtm analyst",
     "gtm manager", "gtm lead", "head of gtm",
@@ -43,7 +59,7 @@ GTM_KEYWORDS = [
     "marketing automation manager", "performance marketer",
 ]
 
-# -- RevOps / marketing ops (secondary/adjacent, technical-leaning) --
+# -- RevOps / marketing ops (parked) --
 REVOPS_KEYWORDS = [
     "revops", "rev ops", "revenue operations", "revenue operations manager",
     "marketing operations", "marketing ops", "sales operations analyst",
@@ -51,16 +67,15 @@ REVOPS_KEYWORDS = [
     "crm manager",
 ]
 
-# -- Broad root terms. Kept narrow on purpose: bare "gtm"/"outbound"/"b2b"
-# catch too much unrelated AE/SDR/generic-sales noise, so only "gtm
-# engineer"-adjacent roots stay.
+# -- Broad root terms (parked) --
 BROAD_ROOT_KEYWORDS = [
     "growth engineering", "revenue operations",
 ]
 
-TITLE_KEYWORDS = (
-    GTM_ENGINEER_KEYWORDS + GTM_KEYWORDS + REVOPS_KEYWORDS + BROAD_ROOT_KEYWORDS
-)
+# Strict default: GTM Engineer / Growth Engineer only. Widen by re-adding
+# parked lists, e.g.:
+#   TITLE_KEYWORDS = GTM_ENGINEER_KEYWORDS + ADJACENT_ENGINEER_KEYWORDS + ...
+TITLE_KEYWORDS = GTM_ENGINEER_KEYWORDS
 
 # Entry-level signal words -- informational tag only (Seniority Signal
 # column in the jobs table), never a filter. Doesn't affect matching either
@@ -91,8 +106,7 @@ NEGATIVE_KEYWORDS = [
 # Only used as a fallback when a source doesn't give us a clean title match
 # but the description is available (RemoteOK, WWR).
 DESCRIPTION_FALLBACK_KEYWORDS = [
-    "gtm engineer", "growth engineer", "marketing automation engineer",
-    "revops engineer",
+    "gtm engineer", "growth engineer",
 ]
 
 # RSS feed URLs for GTM/growth newsletters and Substacks you want scanned
