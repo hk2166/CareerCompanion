@@ -12,7 +12,7 @@ import concurrent.futures
 from concurrent.futures import ThreadPoolExecutor
 
 from scraper.sources.util import safe_get
-from scraper.filter import _TITLE_PATTERNS, _NEGATIVE_PATTERNS, _SENIORITY_PATTERNS
+from scraper.filter import _TITLE_PATTERNS, _NEGATIVE_PATTERNS
 
 SOURCE_NAME = "hackernews"
 HN_BASE = "https://hacker-news.firebaseio.com/v0"
@@ -79,8 +79,6 @@ def _find_role_line(text):
         if not line_l:
             continue
         if any(p.search(line_l) for p in _NEGATIVE_PATTERNS):
-            continue
-        if any(p.search(line_l) for p in _SENIORITY_PATTERNS):
             continue
         for pattern in _TITLE_PATTERNS:
             m = pattern.search(line_l)

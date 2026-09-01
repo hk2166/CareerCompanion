@@ -1,9 +1,11 @@
 # Outreach Pipeline
 
-Automated job-outreach system. Fetches GTM-relevant job postings, finds the
-CEO / CTO / HR contact at each hiring company, has DeepSeek draft a personalized
-email per contact, and sends via Gmail **after you approve each one** in a
-dashboard. State lives in Supabase so nobody gets contacted twice.
+Automated job-outreach system. Fetches GTM-relevant job postings, finds
+HR / founder+CEO / Growth / CTO contacts at each hiring company, has
+DeepSeek draft a personalized email per contact, and sends via Gmail
+**after you approve each one** in a dashboard. State lives in Supabase so
+nobody gets contacted twice. Everything found is also exportable as one
+CSV (companies + contacts) from the dashboard.
 
 ```
 fetch jobs → find contacts → DeepSeek drafts → YOU APPROVE → Gmail sends
@@ -34,8 +36,8 @@ opens the existing tab instead of starting a second copy.
 ## Stack
 
 FastAPI (API + server-rendered dashboard, one service) · Supabase (Postgres) ·
-DeepSeek `deepseek-chat` for drafting (OpenAI-compatible API) · enrich.so +
-Prospeo for contact discovery · Gmail API for sending · deploys to Render.
+DeepSeek `deepseek-chat` for drafting (OpenAI-compatible API) · enrich.so for
+contact discovery · Gmail API for sending · deploys to Render.
 
 ## Safety
 

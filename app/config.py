@@ -47,9 +47,9 @@ DEEPSEEK_API_KEY = os.environ.get("DEEPSEEK_API_KEY", "").strip()
 DEEPSEEK_MODEL = os.environ.get("DEEPSEEK_MODEL", "deepseek-chat").strip()
 DEEPSEEK_BASE_URL = "https://api.deepseek.com"
 
-# --- Enrichment providers -------------------------------------------------
+# --- Enrichment provider ---------------------------------------------------
+# enrich.so only -- Prospeo was removed on request.
 ENRICH_API_KEY = os.environ.get("ENRICH_API_KEY", "").strip()
-PROSPEO_API_KEY = os.environ.get("PROSPEO_API_KEY", "").strip()
 
 # --- Gmail (GCP OAuth) ----------------------------------------------------
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
@@ -66,8 +66,8 @@ SESSION_SECRET = os.environ.get("SESSION_SECRET", "").strip() or "dev-only-insec
 # --- Safety rails ---------------------------------------------------------
 # Hard ceiling on sends per run, independent of the dashboard setting.
 MAX_SENDS_PER_RUN = int(os.environ.get("MAX_SENDS_PER_RUN", "25"))
-# Contacts to enrich per company (CEO/CTO/HR -> 3 is the natural cap).
-MAX_CONTACTS_PER_COMPANY = int(os.environ.get("MAX_CONTACTS_PER_COMPANY", "3"))
+# Contacts to enrich per company (HR/CEO+founder/Growth/CTO -> 4 personas).
+MAX_CONTACTS_PER_COMPANY = int(os.environ.get("MAX_CONTACTS_PER_COMPANY", "4"))
 
 
 def require_supabase():

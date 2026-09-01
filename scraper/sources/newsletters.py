@@ -20,7 +20,7 @@ import re
 import xml.etree.ElementTree as ET
 
 from scraper.sources.util import safe_get
-from scraper.filter import _TITLE_PATTERNS, _NEGATIVE_PATTERNS, _SENIORITY_PATTERNS
+from scraper.filter import _TITLE_PATTERNS, _NEGATIVE_PATTERNS
 from scraper.keywords import NEWSLETTER_FEEDS
 
 SOURCE_NAME = "newsletter"
@@ -45,15 +45,13 @@ def _strip_html(raw):
 
 def _find_matching_snippet(text):
     """Scan roughly sentence-by-sentence for a GTM/growth keyword hit that
-    isn't vetoed by NEGATIVE_KEYWORDS/SENIORITY_NEGATIVE_KEYWORDS -- mirrors
-    sources/hackernews.py's per-line scan, adapted for prose."""
+    isn't vetoed by NEGATIVE_KEYWORDS -- mirrors sources/hackernews.py's
+    per-line scan, adapted for prose."""
     for chunk in re.split(r"(?<=[.!?])\s+|\n+", text):
         chunk_l = chunk.lower().strip()
         if not chunk_l:
             continue
         if any(p.search(chunk_l) for p in _NEGATIVE_PATTERNS):
-            continue
-        if any(p.search(chunk_l) for p in _SENIORITY_PATTERNS):
             continue
         for pattern in _TITLE_PATTERNS:
             if pattern.search(chunk_l):

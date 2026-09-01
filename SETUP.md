@@ -14,7 +14,7 @@ fiddliest; everything else is copy-paste.
    Job boards (12 sources)
             │  fetch + strict GTM filter
             ▼
-   Companies ──► find domain ──► find CEO / CTO / HR  (enrich.so → Prospeo → careers@)
+   Companies ──► find domain ──► find HR / CEO+founder / Growth / CTO (enrich.so → careers@)
             │
             ▼
    DeepSeek drafts a personalized email per contact
@@ -31,6 +31,12 @@ fiddliest; everything else is copy-paste.
    Supabase records who was contacted  → never contacted twice
 ```
 
+Everything found — every company and every contact, sent or not — is also
+exportable as one CSV from the dashboard or Companies page (`Export CSV`).
+A company with no contact found yet still gets a row with the contact
+columns blank, so nothing silently disappears — you can see it was checked
+and go find someone yourself.
+
 **The review gate is deliberate.** DeepSeek drafts, you approve, then it sends.
 There is no path in this codebase that emails a stranger without a human
 clicking Approve first.
@@ -44,9 +50,10 @@ Two independent send limits protect your Gmail reputation:
 |---|---|
 | `app/main.py` | FastAPI routes + dashboard |
 | `app/pipeline.py` | Orchestration: fetch → enrich → draft |
-| `app/enrich.py` | Domain + CEO/CTO/HR discovery (enrich.so, Prospeo) |
+| `app/enrich.py` | Domain + HR/CEO/Growth/CTO discovery (enrich.so only) |
 | `app/drafter.py` | DeepSeek email drafting |
 | `app/cv_parser.py` | CV upload → auto-fill Settings (PDF/DOCX/TXT) |
+| `app/export.py` | Builds the companies+contacts CSV export |
 | `app/gmail_client.py` | Gmail API sending |
 | `app/sender.py` | Approved-draft sending + caps |
 | `app/store.py` | All Supabase reads/writes |
@@ -66,7 +73,7 @@ Two independent send limits protect your Gmail reputation:
 - A Google account you want to send from.
 - Accounts: [Supabase](https://supabase.com) (free), [DeepSeek
   Platform](https://platform.deepseek.com), [Render](https://render.com) (for deploy).
-- Your existing `ENRICH_API_KEY` and `PROSPEO_API_KEY`.
+- Your existing `ENRICH_API_KEY`.
 
 ```bash
 cd /Users/lakshaysharma/Downloads/gtm-job-scraper/outreach-pipeline
@@ -208,7 +215,6 @@ SENDER_EMAIL=you@gmail.com
 ```bash
 # your existing keys
 ENRICH_API_KEY=...
-PROSPEO_API_KEY=...
 
 # dashboard login
 DASHBOARD_PASSWORD=pick-something-long
@@ -333,7 +339,7 @@ git push -u origin main
 3. **Environment** tab → add every variable from your `.env`:
 
    `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `DEEPSEEK_API_KEY`, `DEEPSEEK_MODEL`,
-   `ENRICH_API_KEY`, `PROSPEO_API_KEY`, `GOOGLE_CLIENT_ID`,
+   `ENRICH_API_KEY`, `GOOGLE_CLIENT_ID`,
    `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`, `SENDER_EMAIL`,
    `DASHBOARD_PASSWORD`, `SESSION_SECRET`, `MAX_SENDS_PER_RUN`,
    `MAX_CONTACTS_PER_COMPANY`, and `PYTHON_VERSION=3.11.9`.
@@ -388,7 +394,6 @@ emails a day is exactly what trips spam filters.
 | Item | Approx |
 |---|---|
 | enrich.so search + reveal | 25 searches, up to 75 reveals |
-| Prospeo (fallback only) | a handful of lookups |
 | DeepSeek drafting | a few cents for 25 drafts |
 | Render | $7/mo flat |
 | Supabase | free tier is plenty |

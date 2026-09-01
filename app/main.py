@@ -8,19 +8,36 @@ once it's on a public Render URL.
 import secrets
 import threading
 import traceback
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request, Form, File, UploadFile, HTTPException, status
-from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse, Response
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
-from app import config, store, sender, gmail_client, cv_parser
+from app import config, store, sender, gmail_client, cv_parser, export
 from app.pipeline import run_pipeline
 
 BASE_DIR = Path(__file__).resolve().parent
 
-app = FastAPI(title="GTM Outreach Pipeline")
+@asynccontextmanager
+async def _lifespan(app: FastAPI):
+    # A restart (redeploy on Render, --reload during dev) kills the
+    # background pipeline thread, so any run row still 'running' at boot is
+    # a zombie -- mark it failed instead of letting it sit 'running'
+    # forever in the dashboard. Best-effort: on a fresh install Supabase
+    # isn't configured yet and the needs_setup flow handles that instead.
+    try:
+        cleaned = store.mark_abandoned_runs()
+        if cleaned:
+            print(f"Marked {cleaned} abandoned run(s) as failed.")
+    except Exception:
+        pass
+    yield
+
+
+app = FastAPI(title="GTM Outreach Pipeline", lifespan=_lifespan)
 app.add_middleware(SessionMiddleware, secret_key=config.SESSION_SECRET,
                    same_site="lax", https_only=False)
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
@@ -119,6 +136,18 @@ def companies_page(request: Request):
         return RedirectResponse("/login", status_code=303)
     return templates.TemplateResponse(request, "companies.html", {"companies": store.list_companies(300),
     })
+
+
+@app.get("/export/csv")
+def export_csv(request: Request):
+    if not _authed(request):
+        return RedirectResponse("/login", status_code=303)
+    csv_text, filename = export.build_csv()
+    return Response(
+        content=csv_text,
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @app.get("/settings", response_class=HTMLResponse)
@@ -236,7 +265,7 @@ def _background_run(company_limit: int, do_enrich: bool, do_draft: bool):
 
 @app.post("/run")
 def trigger_run(request: Request,
-                company_limit: int = Form(25),
+                company_limit: int = Form(1000),
                 do_enrich: str = Form("on"),
                 do_draft: str = Form("on")):
     _guard(request)

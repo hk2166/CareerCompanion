@@ -1,12 +1,15 @@
-"""Company -> domain -> CEO / CTO / HR contacts.
+"""Company -> domain -> CEO / CTO / Growth / HR contacts.
 
-Two providers, used for what each is actually good at:
+One provider only, per your instruction to drop Prospeo entirely:
   * enrich.so lead-finder  -- SEARCHES a domain for people matching a
-    persona. This is the only one that can do discovery.
-  * Prospeo enrich-person  -- IDENTIFIES an already-named person and returns
-    their email. Used as a second tier when enrich.so finds the person but
-    can't reveal an address.
-  * guessed careers@/hr@   -- last resort so a company is never a dead end.
+    persona, then reveals emails for the ones found. This is the sole
+    contact-discovery source now.
+  * guessed careers@/hr@   -- last resort so a company is never a dead end,
+    used only when enrich.so finds no relevant person at all.
+
+Named contacts are kept even when enrich.so can't reveal an email for them
+-- you still get their name, title, and LinkedIn to follow up on yourself,
+which matters now that there's no second email-finder tier filling that gap.
 
 Domain discovery reuses the waterfall shape proven in the personal-use tool:
 email-in-posting -> TLD-in-name -> slug guess with content verification.
@@ -49,7 +52,9 @@ HR_PREFIXES = ["careers", "jobs", "hr", "talent", "people"]
 
 # ── Persona classification ────────────────────────────────────────────────
 # Ordered: first match wins, so "Chief Technology Officer" lands on cto
-# rather than being swallowed by a looser pattern.
+# rather than being swallowed by a looser pattern. "growth" covers the
+# people who actually champion hiring a GTM Engineer at most companies --
+# not just the C-suite/HR.
 PERSONA_PATTERNS = [
     ("hr", re.compile(
         r"\b(recruiter|recruiting|talent acquisition|talent partner|"
@@ -60,6 +65,13 @@ PERSONA_PATTERNS = [
     ("cto", re.compile(
         r"\b(cto|chief technology officer|chief technical officer|"
         r"vp of engineering|vp engineering|head of engineering)\b",
+        re.IGNORECASE)),
+    ("growth", re.compile(
+        r"\b(head of growth|head of gtm|head of marketing|head of revenue|"
+        r"head of revops|vp of growth|vp of marketing|vp growth|vp marketing|"
+        r"director of growth|director of marketing|director of revops|"
+        r"marketing director|growth director|revops director|"
+        r"growth lead|gtm lead|demand gen(eration)? lead)\b",
         re.IGNORECASE)),
     ("ceo", re.compile(
         r"\b(ceo|chief executive officer|founder|co.?founder|owner|"
@@ -75,7 +87,7 @@ EXCLUDE_TITLE = re.compile(
 
 
 def classify_persona(title):
-    """Returns 'ceo' | 'cto' | 'hr' | None."""
+    """Returns 'ceo' | 'cto' | 'growth' | 'hr' | None."""
     title = (title or "").strip()
     if not title or EXCLUDE_TITLE.search(title):
         return None
@@ -218,36 +230,6 @@ def _reveal_emails(lead_ids):
     return {}
 
 
-# ── Prospeo ───────────────────────────────────────────────────────────────
-
-def prospeo_email(first, last, company, domain):
-    """Second email-finder tier for an already-identified person."""
-    if not config.PROSPEO_API_KEY or not (first or last):
-        return ""
-    payload = {}
-    if first:
-        payload["first_name"] = first
-    if last:
-        payload["last_name"] = last
-    if company:
-        payload["company_name"] = company
-    if domain:
-        payload["company_website"] = domain
-    try:
-        resp = requests.post("https://api.prospeo.io/enrich-person",
-                             headers={"X-KEY": config.PROSPEO_API_KEY,
-                                      "Content-Type": "application/json"},
-                             json={"data": payload}, timeout=20)
-        if resp.status_code != 200:
-            return ""
-        data = resp.json()
-        if data.get("error"):
-            return ""
-        return (data.get("person", {}).get("email", {}).get("email") or "").strip()
-    except Exception:
-        return ""
-
-
 # ── Public entry point ────────────────────────────────────────────────────
 
 def find_contacts(company_name, domain):
@@ -264,8 +246,10 @@ def find_contacts(company_name, domain):
         if persona:
             targets.append((persona, p))
 
-    # One per persona, CEO/CTO/HR -- avoids 3 emails to the same exec team.
-    rank = {"hr": 0, "ceo": 1, "cto": 2}
+    # One per persona (HR / CEO+founder / Growth / CTO) -- avoids spamming
+    # the whole exec team for one company. HR and founders ranked first per
+    # your priority.
+    rank = {"hr": 0, "ceo": 1, "growth": 2, "cto": 3}
     targets.sort(key=lambda t: rank.get(t[0], 9))
     seen_personas, picked = set(), []
     for persona, p in targets:
@@ -292,31 +276,25 @@ def find_contacts(company_name, domain):
         raw = rev.get("emailAddress") or rev.get("email") or ""
         email_domain = raw.split("@")[-1].lower() if "@" in raw else ""
         verified = bool(raw) and email_domain == domain.lower()
-
         email = raw if verified else ""
-        source = "enrich" if email else ""
-        if not email:
-            fallback = prospeo_email(first, last, company_name, domain)
-            if fallback:
-                email, source, verified = fallback, "prospeo", True
 
-        if not email:
-            continue
-
+        # Kept even without an email -- name/title/LinkedIn are still
+        # useful for you to look the person up and find the address
+        # yourself, which is exactly the workflow you asked for.
         out.append({
             "full_name": f"{first} {last}".strip(),
             "title": p.get("jobTitle") or "",
             "persona": persona,
             "email": email,
-            "email_source": source,
+            "email_source": "enrich" if email else "",
             "verified": verified,
             "linkedin_url": p.get("linkedinUrl") or "",
             "city": p.get("city") or "",
             "country": p.get("countryName") or "",
         })
 
-    # Nothing named resolved -- fall back to a role inbox so the company
-    # stays actionable. Clearly marked unverified so you can tell it apart.
+    # enrich.so found nobody matching a relevant persona at all -- fall back
+    # to a guessed role inbox so the company isn't a dead end.
     if not out:
         out.append({
             "full_name": "",

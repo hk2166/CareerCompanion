@@ -1,13 +1,18 @@
 # Edit these lists to tune what counts as a match.
 # Matching is case-insensitive, word-boundary matching against the job
 # title (falling back to description only when a source gives us one --
-# see filter.py). NEGATIVE_KEYWORDS and SENIORITY_NEGATIVE_KEYWORDS always
-# win, even over a title hit.
+# see filter.py). NEGATIVE_KEYWORDS always wins, even over a title hit.
 #
-# Mission: junior/entry-level GTM Engineer roles (and adjacent technical-GTM
-# roles) for personal job applications -- NOT a SendKit lead-gen signal, and
-# NOT AE/SDR/BDR-style manual outbound grind (cold calling, manual
-# follow-ups, manual LinkedIn DMs).
+# Mission: find EVERY company hiring for a GTM Engineer / growth-engineering
+# / RevOps-engineering role, as a cold-outreach signal -- not a personal
+# job-application filter. That's the key difference from the personal-use
+# tool this was originally vendored from: there, seniority/years-of-
+# experience/no-code-only/grind-risk were hard excludes because the target
+# was "would I personally take this job." Here the target is "does this
+# company need a GTM Engineer," so a senior/heavy-code/high-experience
+# posting is just as good a signal as a junior one -- possibly better. Those
+# restrictions were removed on request (2026) once real data showed they
+# were silently cutting matches from ~570 postings/run down to ~4.
 
 # -- GTM Engineer / technical-GTM roles (primary target) --
 GTM_ENGINEER_KEYWORDS = [
@@ -24,28 +29,31 @@ GTM_ENGINEER_KEYWORDS = [
 # false-positive noise when tested live (e.g. "Network Automation Engineer",
 # "QA Automation Engineer", "Legal Workflow Engineer", KRAFTON's game-AI
 # "AI Agent Engineer"). Only qualified GTM/marketing/sales/revenue variants
-# of these terms are kept above.
+# of these terms are kept above. This is a precision fix, unrelated to the
+# seniority/experience question above -- kept as-is.
 
-# -- Go-to-market / GTM (secondary/adjacent -- reasonable roles for someone
-# becoming a GTM engineer, still subject to SENIORITY_NEGATIVE_KEYWORDS below) --
+# -- Go-to-market / GTM (secondary/adjacent -- still the same role family) --
 GTM_KEYWORDS = [
     "gtm specialist", "gtm ops", "gtm associate", "gtm analyst",
-    "growth marketer", "growth associate", "growth analyst",
-    "demand generation specialist", "demand gen",
+    "gtm manager", "gtm lead", "head of gtm",
+    "growth marketer", "growth associate", "growth analyst", "growth manager",
+    "growth lead", "head of growth",
+    "demand generation specialist", "demand generation manager", "demand gen",
     "marketing automation specialist", "marketing automation associate",
-    "performance marketer",
+    "marketing automation manager", "performance marketer",
 ]
 
 # -- RevOps / marketing ops (secondary/adjacent, technical-leaning) --
 REVOPS_KEYWORDS = [
-    "revops", "rev ops", "revenue operations",
+    "revops", "rev ops", "revenue operations", "revenue operations manager",
     "marketing operations", "marketing ops", "sales operations analyst",
-    "crm administrator", "crm specialist",
+    "sales operations manager", "crm administrator", "crm specialist",
+    "crm manager",
 ]
 
 # -- Broad root terms. Kept narrow on purpose: bare "gtm"/"outbound"/"b2b"
-# catch too much AE/SDR noise for this mission, so only "gtm engineer"-
-# adjacent roots stay.
+# catch too much unrelated AE/SDR/generic-sales noise, so only "gtm
+# engineer"-adjacent roots stay.
 BROAD_ROOT_KEYWORDS = [
     "growth engineering", "revenue operations",
 ]
@@ -54,9 +62,9 @@ TITLE_KEYWORDS = (
     GTM_ENGINEER_KEYWORDS + GTM_KEYWORDS + REVOPS_KEYWORDS + BROAD_ROOT_KEYWORDS
 )
 
-# Entry-level signal words -- used to TAG a match (Seniority Signal column),
-# not to hard-filter. Most genuine junior postings won't say "junior" in the
-# title at all, so requiring these would drop good matches.
+# Entry-level signal words -- informational tag only (Seniority Signal
+# column in the jobs table), never a filter. Doesn't affect matching either
+# way, it's just a label for you to see who publicly says "junior."
 ENTRY_LEVEL_SIGNALS = [
     "junior", "jr", "entry level", "entry-level", "associate",
     "early career", "new grad", "graduate", "apprentice",
@@ -66,7 +74,8 @@ ENTRY_LEVEL_SIGNALS = [
 # Phrase-level (not bare "engineer"/"developer"/"software") so that
 # "GTM Engineer" / "Growth Engineer" / "Marketing Automation Engineer" pass
 # through while pure software/eng roles that happen to mention "growth" or
-# "gtm" in a description still get rejected.
+# "gtm" in a description still get rejected. This one stays regardless of
+# seniority policy -- a Backend Engineer role is never a GTM signal.
 NEGATIVE_KEYWORDS = [
     "intern", "internship",
     "software engineer", "backend engineer", "frontend engineer",
@@ -79,57 +88,12 @@ NEGATIVE_KEYWORDS = [
     "software developer", "web developer", "application developer",
 ]
 
-# Excludes a posting even if it otherwise matches -- this is what keeps out
-# senior/leadership titles for a mission targeting junior/entry-level roles.
-# ("manager" is deliberately NOT in here -- some "GTM Manager"/"Growth
-# Manager" postings are effectively entry/associate-level individual work,
-# so it's left to the Seniority Signal tag rather than a hard exclude.)
-SENIORITY_NEGATIVE_KEYWORDS = [
-    "senior", "sr", "snr", "staff", "principal", "director", "vp",
-    "vice president", "head of", "chief", "president", "executive",
-    "lead engineer", "team lead",
-]
-
-# Description-level phrases that signal a posting is actually AE/SDR-style
-# manual outbound grind (cold calling, quota-driven dialing, manual
-# follow-ups) even if the title looked like a GTM/growth role. Hard exclude
-# (not just a tag) -- you asked for a small, high-quality list, and this is
-# exactly the kind of role you don't want to do.
-GRIND_RISK_KEYWORDS = [
-    "cold calling", "cold call", "dials a day", "dials per day",
-    "outbound calls per day", "quota", "ote", "commission-only",
-    "door to door", "door-to-door", "manual linkedin", "linkedin outreach quota",
-]
-
 # Only used as a fallback when a source doesn't give us a clean title match
 # but the description is available (RemoteOK, WWR).
 DESCRIPTION_FALLBACK_KEYWORDS = [
     "gtm engineer", "growth engineer", "marketing automation engineer",
     "revops engineer",
 ]
-
-# Hard exclude. You want the no-code/low-code end of "GTM Engineer" (Clay,
-# Zapier, n8n, HubSpot/Salesforce workflows) -- not roles that are really
-# software engineering with a GTM label on them. These phrases signal real
-# programming depth is required.
-HEAVY_CODE_SIGNALS = [
-    "computer science degree", "cs degree", "bachelor's in computer science",
-    "bs in computer science", "degree in computer science",
-    "proficient in python", "proficient in java", "strong python",
-    "software engineering experience", "backend development",
-    "back-end development", "full stack development", "full-stack development",
-    "build apis", "rest api development", "api development",
-    "data structures and algorithms", "ship code to production",
-    "write production code", "production-grade code",
-    "computer science or related field", "years of software engineering",
-]
-
-# Hard exclude. Postings whose description states a years-of-experience
-# requirement above this are dropped. A posting with NO stated requirement
-# is kept (most genuinely junior/entry postings don't spell out a number at
-# all). See filter.extract_min_years_required() -- best-effort text scan,
-# not perfect, since job descriptions are free text.
-MAX_YEARS_EXPERIENCE = 2
 
 # RSS feed URLs for GTM/growth newsletters and Substacks you want scanned
 # for hiring-announcement mentions (sources/newsletters.py). Most Substacks

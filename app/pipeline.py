@@ -1,15 +1,29 @@
-"""Orchestration: fetch jobs -> new companies -> find CEO/CTO/HR -> draft.
+"""Orchestration: fetch jobs -> new companies -> find HR/CEO/Growth/CTO -> draft.
 
 Nothing here sends email. Drafts land in the review queue at
 status='pending_review' and stop there until you approve them in the
 dashboard. Sending lives in app/sender.py.
 """
 
+import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from app import config, store, enrich, drafter
 from scraper.fetch import fetch_all, filter_postings
+
+
+def _retry_once(fn, *args, **kwargs):
+    """One retry with a short pause for transient Supabase connection drops
+    -- an HTTP/2 ConnectionTerminated on the shared client under 8-thread
+    load killed run 10 mid-enrichment. Only used on idempotent calls (reads,
+    and upserts keyed on unique constraints), so a double-execution is
+    harmless."""
+    try:
+        return fn(*args, **kwargs)
+    except Exception:
+        time.sleep(1.5)
+        return fn(*args, **kwargs)
 
 
 def run_pipeline(*, do_enrich=True, do_draft=True, company_limit=25, log=None):
@@ -81,7 +95,7 @@ def run_pipeline(*, do_enrich=True, do_draft=True, company_limit=25, log=None):
         if do_enrich:
             pending = store.companies_by_state("new", limit=company_limit)
             if pending:
-                _log(f"Enriching {len(pending)} companies (CEO / CTO / HR)...")
+                _log(f"Enriching {len(pending)} companies (HR / CEO / Growth / CTO)...")
                 found = _enrich_companies(pending, _log)
                 summary["contacts_found"] = found
             else:
@@ -94,7 +108,7 @@ def run_pipeline(*, do_enrich=True, do_draft=True, company_limit=25, log=None):
                 _log("! Skipping drafting: no candidate profile saved yet. "
                      "Fill in Settings on the dashboard first.")
             else:
-                todo = store.contacts_without_drafts(limit=company_limit * 3)
+                todo = store.contacts_without_drafts(limit=company_limit * 4)
                 if todo:
                     _log(f"Drafting {len(todo)} emails with {config.DEEPSEEK_MODEL}...")
                     summary["drafts_created"] = _draft_for_contacts(todo, settings, _log)
@@ -110,7 +124,11 @@ def run_pipeline(*, do_enrich=True, do_draft=True, company_limit=25, log=None):
     except Exception as e:
         _log(f"FAILED: {e}")
         _log(traceback.format_exc()[-2000:])
-        store.finish_run(run["id"], status="failed", log="\n".join(lines)[-8000:])
+        try:
+            _retry_once(store.finish_run, run["id"], status="failed",
+                        log="\n".join(lines)[-8000:])
+        except Exception:
+            pass  # keep the original error; startup cleanup catches the row
         raise
 
 
@@ -119,7 +137,7 @@ def _enrich_companies(companies, log):
     total_contacts = 0
 
     def work(company):
-        job = store.latest_job_for_company(company["id"])
+        job = _retry_once(store.latest_job_for_company, company["id"])
         posting_email = (job or {}).get("posting_email") or ""
         domain, method = enrich.find_domain(company["name"], posting_email)
         if not domain:
@@ -137,24 +155,30 @@ def _enrich_companies(companies, log):
                 log(f"  [{i}] ! {company['name']}: {e}")
                 continue
 
-            if not domain:
-                store.upsert_company(company["name"], domain_method=method)
-                store.set_company_state(company["id"], "no_contact",
-                                        notes="no domain found")
-                log(f"  [{i}] -- {company['name']}: no domain")
+            try:
+                if not domain:
+                    _retry_once(store.upsert_company, company["name"],
+                                domain_method=method)
+                    _retry_once(store.set_company_state, company["id"],
+                                "no_contact", notes="no domain found")
+                    log(f"  [{i}] -- {company['name']}: no domain")
+                    continue
+
+                _retry_once(store.upsert_company, company["name"],
+                            domain=domain, domain_method=method)
+
+                rows = [{**c, "company_id": company["id"]} for c in contacts]
+                _retry_once(store.insert_contacts, rows)
+                total_contacts += len(rows)
+                _retry_once(store.set_company_state, company["id"],
+                            "enriched" if rows else "no_contact")
+
+                named = sum(1 for c in contacts if c["full_name"])
+                log(f"  [{i}] OK {company['name']} -> {domain} "
+                    f"({len(rows)} contacts, {named} named)")
+            except Exception as e:
+                log(f"  [{i}] ! {company['name']}: failed to save: {e}")
                 continue
-
-            store.upsert_company(company["name"], domain=domain, domain_method=method)
-
-            rows = [{**c, "company_id": company["id"]} for c in contacts]
-            store.insert_contacts(rows)
-            total_contacts += len(rows)
-            store.set_company_state(company["id"],
-                                    "enriched" if rows else "no_contact")
-
-            named = sum(1 for c in contacts if c["full_name"])
-            log(f"  [{i}] OK {company['name']} -> {domain} "
-                f"({len(rows)} contacts, {named} named)")
 
     return total_contacts
 

@@ -58,27 +58,44 @@ create table if not exists jobs (
 create index if not exists idx_jobs_company on jobs (company_id);
 
 -- ---------------------------------------------------------------------------
--- contacts: the CEO / CTO / HR people found per company.
+-- contacts: the CEO / CTO / Growth / HR people found per company.
 -- `email_source` records which provider resolved the address so you can tell
--- a verified hit from a guessed careers@ fallback.
+-- a verified hit from a guessed careers@ fallback. Enrich.so only -- no
+-- second email-finder tier, so a named contact is kept even when no email
+-- was revealed for them (email = ''), which is why the uniqueness key below
+-- includes full_name: two different named people at the same company can
+-- both legitimately have an empty email.
 -- ---------------------------------------------------------------------------
 create table if not exists contacts (
     id           bigserial primary key,
     company_id   bigint references companies (id) on delete cascade,
     full_name    text,
     title        text,
-    persona      text,   -- ceo | cto | hr | other
+    persona      text,   -- ceo | cto | growth | hr
     email        text,
-    email_source text,   -- enrich | prospeo | guessed | posting
+    email_source text,   -- enrich | guessed
     verified     boolean default false,
     linkedin_url text,
     city         text,
     country      text,
-    created_at   timestamptz default now(),
-    unique (company_id, email)
+    created_at   timestamptz default now()
 );
 create index if not exists idx_contacts_company on contacts (company_id);
 create index if not exists idx_contacts_persona on contacts (persona);
+
+-- Migrates existing installs off the old (company_id, email) constraint,
+-- which collided when two named-but-emailless contacts shared email=''.
+-- Idempotent: safe whether this is a fresh install or a re-run.
+alter table contacts drop constraint if exists contacts_company_id_email_key;
+do $$
+begin
+    if not exists (
+        select 1 from pg_constraint where conname = 'contacts_company_id_email_fullname_key'
+    ) then
+        alter table contacts add constraint contacts_company_id_email_fullname_key
+            unique (company_id, email, full_name);
+    end if;
+end $$;
 
 -- ---------------------------------------------------------------------------
 -- drafts: Claude's generated emails, awaiting your review.

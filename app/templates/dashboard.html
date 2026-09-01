@@ -3,7 +3,7 @@
 {% block body %}
 
 <h1>Dashboard</h1>
-<p class="sub">Fetch jobs, find CEO / CTO / HR contacts, let DeepSeek draft, then review before anything sends.</p>
+<p class="sub">Fetch jobs, find HR / founder / Growth / CTO contacts, let DeepSeek draft, then review before anything sends.</p>
 
 {% if not profile_set %}
 <div class="banner warn">
@@ -29,12 +29,16 @@
   <div class="card"><div class="n">{{ failed }}</div><div class="l">Failed</div></div>
 </div>
 
+<div class="row" style="margin-top:14px">
+  <a class="btn ghost" href="/export/csv">Export CSV (all companies + contacts)</a>
+</div>
+
 <h2>Run the pipeline</h2>
 <div class="panel">
   <form method="post" action="/run" class="row">
     <label style="margin:0">
       New companies to enrich
-      <input type="number" name="company_limit" value="25" min="1" max="200"
+      <input type="number" name="company_limit" value="1000" min="1" max="2000"
              style="width:90px; margin-left:8px">
     </label>
     <label class="row" style="margin:0; gap:6px">

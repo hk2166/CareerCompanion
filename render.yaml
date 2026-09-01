@@ -24,8 +24,6 @@ services:
         value: deepseek-chat
       - key: ENRICH_API_KEY
         sync: false
-      - key: PROSPEO_API_KEY
-        sync: false
       - key: GOOGLE_CLIENT_ID
         sync: false
       - key: GOOGLE_CLIENT_SECRET
@@ -41,6 +39,6 @@ services:
       - key: MAX_SENDS_PER_RUN
         value: "25"
       - key: MAX_CONTACTS_PER_COMPANY
-        value: "3"
+        value: "4"
       - key: PYTHON_VERSION
         value: "3.11.9"

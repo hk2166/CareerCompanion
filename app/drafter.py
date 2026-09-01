@@ -56,6 +56,7 @@ def build_prompt(*, contact, company, job, settings):
         "ceo": "This person is the CEO or founder. Keep it brief and outcome focused. They care about impact, not process.",
         "cto": "This person is the CTO or head of engineering. They care about what you can actually build and automate.",
         "hr": "This person is in HR, recruiting, or people ops. They care about fit for the specific req and where your application sits.",
+        "growth": "This person leads growth, marketing, or RevOps. They likely own the role being hired for. They care about pipeline, funnel leverage, and what you can automate for them.",
     }.get((contact.get("persona") or "").lower(),
           "Keep it professional and specific to the role.")
 
@@ -114,8 +115,13 @@ def draft_email(*, contact, company, job, settings):
 
     raw = (choice.message.content or "").strip()
     try:
-        parsed = EmailDraft(**json.loads(raw))
-    except (json.JSONDecodeError, ValidationError, TypeError) as e:
+        # raw_decode from the first brace: DeepSeek's JSON mode sometimes
+        # emits a valid object and then keeps writing after it (a second
+        # object or commentary), which json.loads rejects as "Extra data".
+        # Only the first object is the draft.
+        data, _ = json.JSONDecoder().raw_decode(raw[raw.index("{"):])
+        parsed = EmailDraft(**data)
+    except (ValueError, ValidationError, TypeError) as e:
         raise RuntimeError(f"DeepSeek returned malformed output: {e}. Raw: {raw[:300]}") from e
 
     return parsed.subject.strip(), parsed.body.strip(), config.DEEPSEEK_MODEL
