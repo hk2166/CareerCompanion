@@ -264,18 +264,38 @@ def draft_queue(status=None, track=None, limit=200):
     return res.data or []
 
 
-def _select_all(table, columns):
+def _select_all(table, columns, order=None, desc=False):
     """Every row of a table/view, paged -- a bare select is capped at 1000
-    rows by Supabase, which silently undercounts once the table grows."""
+    rows by Supabase, which silently undercounts once the table grows.
+    Pass a unique `order` column when row order matters: it also keeps the
+    pages from overlapping."""
     out, page, size = [], 0, 1000
     while True:
-        res = (db().table(table).select(columns)
-               .range(page * size, page * size + size - 1).execute())
+        q = db().table(table).select(columns)
+        if order:
+            q = q.order(order, desc=desc)
+        res = q.range(page * size, page * size + size - 1).execute()
         rows = res.data or []
         out.extend(rows)
         if len(rows) < size:
             return out
         page += 1
+
+
+def all_companies():
+    """Every company, oldest first -- for the CSV export (app/export.py)."""
+    return _select_all("companies", "*", order="id")
+
+
+def all_contacts():
+    """Every contact -- for the CSV export."""
+    return _select_all("contacts", "*", order="id")
+
+
+def all_jobs():
+    """Every job's export columns, newest first -- for the CSV export."""
+    return _select_all("jobs", "company_id,title,location,url,posted_at",
+                       order="id", desc=True)
 
 
 def all_job_descriptions():

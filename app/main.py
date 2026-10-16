@@ -14,7 +14,8 @@ from fastapi import FastAPI, Request, Form, File, UploadFile, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from app import config, store, sender, gmail_client, cv_parser, profiles, llm, resume
+from app import (config, store, sender, gmail_client, cv_parser, profiles, llm,
+                 resume, export)
 from app.pipeline import run_pipeline
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -120,6 +121,16 @@ def companies_page(request: Request, track: str = "all"):
         "track": track,
         "track_labels": profiles.TRACK_LABELS,
     })
+
+
+@app.get("/export/csv")
+def export_csv(request: Request):
+    csv_text, filename = export.build_csv()
+    return Response(
+        content=csv_text,
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @app.get("/settings", response_class=HTMLResponse)
