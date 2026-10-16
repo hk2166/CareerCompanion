@@ -38,10 +38,6 @@ services:
         sync: false
       - key: SENDER_EMAIL
         sync: false
-      - key: DASHBOARD_PASSWORD
-        sync: false
-      - key: SESSION_SECRET
-        generateValue: true
       - key: LOCATION_MODE
         value: "all"
       - key: MAX_SENDS_PER_RUN

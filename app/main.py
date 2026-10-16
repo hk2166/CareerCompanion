@@ -1,37 +1,57 @@
 """FastAPI app: JSON API + server-rendered dashboard, one service.
 
-Auth is a single shared password held in a signed session cookie. This app
-can send email as you, so it must not be open to the internet unauthenticated
-once it's on a public Render URL.
+There is no login. This app can send email as you, so keep it bound to
+127.0.0.1 (start.sh does) rather than exposing it on a public URL.
 """
 
-import secrets
 import threading
 import traceback
 from pathlib import Path
+from urllib.parse import urlparse
 
-from fastapi import FastAPI, Request, Form, File, UploadFile, HTTPException, status
-from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
+import httpx
+from fastapi import FastAPI, Request, Form, File, UploadFile, HTTPException
+from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse, Response
 from fastapi.templating import Jinja2Templates
-from starlette.middleware.sessions import SessionMiddleware
 
-from app import config, store, sender, gmail_client, cv_parser, profiles, llm
+from app import config, store, sender, gmail_client, cv_parser, profiles, llm, resume
 from app.pipeline import run_pipeline
 
 BASE_DIR = Path(__file__).resolve().parent
 
 app = FastAPI(title="Job Outreach Pipeline")
-app.add_middleware(SessionMiddleware, secret_key=config.SESSION_SECRET,
-                   same_site="lax", https_only=False)
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
+
+
+def _wants_html(request: Request):
+    """Page loads and form posts ask for text/html. The resume editor's
+    fetch() calls don't -- they need JSON whose `error` they can show."""
+    return "text/html" in request.headers.get("accept", "")
 
 
 @app.exception_handler(RuntimeError)
 def config_error_handler(request: Request, exc: RuntimeError):
     """Missing config is the most likely first-run failure. Show what's
     missing instead of a stack trace."""
+    if not _wants_html(request):
+        return JSONResponse({"error": str(exc)}, status_code=503)
     return templates.TemplateResponse(
         request, "needs_setup.html", {"detail": str(exc)}, status_code=503)
+
+
+@app.exception_handler(httpx.TransportError)
+def db_unreachable_handler(request: Request, exc: httpx.TransportError):
+    """Every page reads Supabase, so an unreachable project (paused, deleted,
+    or offline) would otherwise be a bare 500 on every page."""
+    host = urlparse(config.SUPABASE_URL).hostname or config.SUPABASE_URL
+    if not _wants_html(request):
+        return JSONResponse({"error": f"Can't reach Supabase ({host}: {exc})"},
+                            status_code=503)
+    return templates.TemplateResponse(request, "needs_setup.html", {
+        "title": "Can't reach Supabase",
+        "detail": f"{host}: {exc}",
+        "unreachable": True,
+    }, status_code=503)
 
 # In-process state for the background run. Single worker by design -- see
 # render.yaml, which pins --workers 1 so this stays truthful.
@@ -43,47 +63,10 @@ _run_lock = threading.Lock()
 _send_state = {"running": False, "log": [], "summary": None}
 
 
-# ── Auth ──────────────────────────────────────────────────────────────────
-
-def _authed(request: Request) -> bool:
-    if not config.DASHBOARD_PASSWORD:
-        return True  # no password configured -> local dev, open
-    return bool(request.session.get("authed"))
-
-
-def _guard(request: Request):
-    if not _authed(request):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
-
-
-@app.get("/login", response_class=HTMLResponse)
-def login_form(request: Request):
-    return templates.TemplateResponse(request, "login.html", {"error": None})
-
-
-@app.post("/login")
-def login(request: Request, password: str = Form(...)):
-    if not config.DASHBOARD_PASSWORD or secrets.compare_digest(
-            password, config.DASHBOARD_PASSWORD):
-        request.session["authed"] = True
-        return RedirectResponse("/", status_code=303)
-    return templates.TemplateResponse(request, "login.html", {"error": "Wrong password."},
-        status_code=401)
-
-
-@app.get("/logout")
-def logout(request: Request):
-    request.session.clear()
-    return RedirectResponse("/login", status_code=303)
-
-
 # ── Dashboard ─────────────────────────────────────────────────────────────
 
 @app.get("/", response_class=HTMLResponse)
 def dashboard(request: Request):
-    if not _authed(request):
-        return RedirectResponse("/login", status_code=303)
-
     counts = store.count_drafts_by_status()
     settings = store.get_settings()
     gmail_ok, gmail_detail = (False, "not configured")
@@ -109,8 +92,6 @@ def dashboard(request: Request):
 @app.get("/drafts", response_class=HTMLResponse)
 def drafts_page(request: Request, status_filter: str = "pending_review",
                 track: str = "all"):
-    if not _authed(request):
-        return RedirectResponse("/login", status_code=303)
     rows = store.draft_queue(
         status=None if status_filter == "all" else status_filter,
         track=None if track == "all" else track,
@@ -128,8 +109,6 @@ def drafts_page(request: Request, status_filter: str = "pending_review",
 
 @app.get("/companies", response_class=HTMLResponse)
 def companies_page(request: Request, track: str = "all"):
-    if not _authed(request):
-        return RedirectResponse("/login", status_code=303)
     companies = store.list_companies(300)
     tracks_map = store.company_tracks([c["id"] for c in companies])
     for c in companies:
@@ -145,8 +124,6 @@ def companies_page(request: Request, track: str = "all"):
 
 @app.get("/settings", response_class=HTMLResponse)
 def settings_page(request: Request, saved: int = 0):
-    if not _authed(request):
-        return RedirectResponse("/login", status_code=303)
     return templates.TemplateResponse(request, "settings.html", {"s": store.get_settings(), "saved": bool(saved),
     })
 
@@ -158,7 +135,6 @@ def save_settings(request: Request,
                   resume_summary: str = Form(""),
                   tone_instructions: str = Form(""),
                   daily_send_cap: int = Form(25)):
-    _guard(request)
     store.save_settings({
         "sender_name": sender_name.strip(),
         "sender_headline": sender_headline.strip(),
@@ -171,7 +147,6 @@ def save_settings(request: Request,
 
 @app.post("/settings/upload-cv")
 async def upload_cv(request: Request, cv_file: UploadFile = File(...)):
-    _guard(request)
     current = store.get_settings()
 
     try:
@@ -198,40 +173,99 @@ async def upload_cv(request: Request, cv_file: UploadFile = File(...)):
     })
 
 
+# ── Resume editor ─────────────────────────────────────────────────────────
+
+@app.get("/resume", response_class=HTMLResponse)
+def resume_page(request: Request):
+    data, source = resume.load()
+    return templates.TemplateResponse(request, "resume.html", {
+        "data": data, "source": source,
+        "tracks": resume.TRACKS, "track_labels": profiles.TRACK_LABELS,
+    })
+
+
+def _pdf_response(pdf, filename, download=False):
+    disposition = "attachment" if download else "inline"
+    return Response(pdf, media_type="application/pdf", headers={
+        "Content-Disposition": f'{disposition}; filename="{filename}"',
+        "Cache-Control": "no-store",
+    })
+
+
+@app.post("/resume/preview")
+async def resume_preview(request: Request, track: str = "dev"):
+    """Renders the unsaved editor state -- this is the live preview."""
+    try:
+        data = resume.normalize(await request.json())
+        pdf = resume.render_track_pdf(track, data)
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    return _pdf_response(pdf, "preview.pdf")
+
+
+@app.post("/resume/save")
+async def resume_save(request: Request):
+    try:
+        data = resume.save(await request.json())
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    except OSError as e:
+        return JSONResponse({"error": f"couldn't write the resume file: {e}"},
+                            status_code=500)
+    return JSONResponse({"ok": True, "data": data})
+
+
+@app.post("/resume/undo-save")
+def resume_undo_save(request: Request):
+    """Restores the version before the last save (one level of undo)."""
+    previous = resume.load_previous()
+    if not previous:
+        return JSONResponse({"error": "no earlier saved version"}, status_code=404)
+    return JSONResponse({"ok": True, "data": resume.save(previous)})
+
+
+@app.get("/resume/{track}.pdf")
+def resume_download(request: Request, track: str):
+    """The saved resume for one track -- exactly what gets attached."""
+    if track not in resume.TRACKS:
+        raise HTTPException(status_code=404)
+    name = f"{profiles.NAME.replace(' ', '_')}_Resume_{track}.pdf"
+    return _pdf_response(resume.render_track_pdf(track), name, download=True)
+
+
 # ── Draft actions ─────────────────────────────────────────────────────────
 
 @app.post("/drafts/{draft_id}/approve")
 def approve_draft(request: Request, draft_id: int,
                   subject: str = Form(None), body: str = Form(None)):
-    _guard(request)
     patch = {"status": "approved", "reviewed_at": store._now()}
     # Let the reviewer edit DeepSeek's text before approving.
     if subject is not None:
         patch["subject"] = subject.strip()
     if body is not None:
         patch["body"] = body.strip()
-    store.update_draft(draft_id, patch)
+    # Only a draft still awaiting review can be approved -- re-approving a
+    # sent or in-flight draft would queue a second email to the same person.
+    store.update_draft_if_status(draft_id, patch, ["pending_review"])
     return RedirectResponse("/drafts", status_code=303)
 
 
 @app.post("/drafts/{draft_id}/reject")
 def reject_draft(request: Request, draft_id: int):
-    _guard(request)
-    store.update_draft(draft_id, {"status": "rejected",
-                                  "reviewed_at": store._now()})
+    store.update_draft_if_status(draft_id, {"status": "rejected",
+                                            "reviewed_at": store._now()},
+                                 ["pending_review", "approved"])
     return RedirectResponse("/drafts", status_code=303)
 
 
 @app.post("/drafts/{draft_id}/send")
 def send_one(request: Request, draft_id: int):
-    _guard(request)
     ok, detail = sender.send_single(draft_id)
     return RedirectResponse(
         f"/drafts?status_filter={'sent' if ok else 'approved'}", status_code=303)
 
 
 def _background_send():
-    _send_state.update(running=True, log=[], summary=None)
     try:
         summary = sender.send_approved_batch(
             log=lambda m: _send_state["log"].append(str(m)))
@@ -248,15 +282,17 @@ def send_approved(request: Request):
     """Kicks off the paced batch send in the background and returns
     immediately -- with 20-45s between emails a batch takes minutes, and the
     per-draft statuses update live in the review queue as they go out."""
-    _guard(request)
-    if not _send_state["running"]:
+    with _run_lock:
+        start = not _send_state["running"]
+        if start:
+            _send_state.update(running=True, log=[], summary=None)
+    if start:
         threading.Thread(target=_background_send, daemon=True).start()
     return RedirectResponse("/drafts?status_filter=approved&sending=1", status_code=303)
 
 
 @app.get("/send-approved/status")
 def send_status(request: Request):
-    _guard(request)
     return JSONResponse({
         "running": _send_state["running"],
         "log": _send_state["log"][-30:],
@@ -267,8 +303,6 @@ def send_status(request: Request):
 # ── Pipeline run ──────────────────────────────────────────────────────────
 
 def _background_run(company_limit: int, do_enrich: bool, do_draft: bool):
-    with _run_lock:
-        _run_state.update(running=True, log=[], summary=None, error=None)
     try:
         summary = run_pipeline(
             do_enrich=do_enrich, do_draft=do_draft,
@@ -286,11 +320,16 @@ def _background_run(company_limit: int, do_enrich: bool, do_draft: bool):
 @app.post("/run")
 def trigger_run(request: Request,
                 company_limit: int = Form(25),
-                do_enrich: str = Form("on"),
-                do_draft: str = Form("on")):
-    _guard(request)
-    if _run_state["running"]:
-        return RedirectResponse("/?busy=1", status_code=303)
+                do_enrich: str = Form(""),
+                do_draft: str = Form("")):
+    # Unchecked checkboxes are simply absent from the form, so the defaults
+    # must be "off" -- a default of "on" made the boxes impossible to untick.
+    # Claim the running flag under the lock before starting the thread, so a
+    # double-click can't launch two concurrent pipeline runs.
+    with _run_lock:
+        if _run_state["running"]:
+            return RedirectResponse("/?busy=1", status_code=303)
+        _run_state.update(running=True, log=[], summary=None, error=None)
     threading.Thread(
         target=_background_run,
         args=(int(company_limit), do_enrich == "on", do_draft == "on"),
@@ -301,7 +340,6 @@ def trigger_run(request: Request,
 
 @app.get("/run/status")
 def run_status(request: Request):
-    _guard(request)
     return JSONResponse({
         "running": _run_state["running"],
         "log": _run_state["log"][-60:],

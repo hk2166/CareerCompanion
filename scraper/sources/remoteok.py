@@ -30,9 +30,9 @@ def _normalize(raw_jobs):
         try:
             out.append({
                 "source": SOURCE_NAME,
-                "company": html.unescape(j.get("company", "")),
-                "title": html.unescape(j.get("position", "")),
-                "location": html.unescape(j.get("location", "")),
+                "company": html.unescape(j.get("company") or ""),
+                "title": html.unescape(j.get("position") or ""),
+                "location": html.unescape(j.get("location") or ""),
                 "url": j.get("url") or j.get("apply_url", ""),
                 "description": j.get("description", ""),
                 "uid": f"remoteok:{j.get('id')}",
@@ -48,13 +48,13 @@ def fetch_jobs():
     all_raw = []
 
     for raw in _fetch("https://remoteok.com/api"):
-        if raw.get("id") not in seen_ids:
+        if isinstance(raw, dict) and raw.get("id") not in seen_ids:
             seen_ids.add(raw.get("id"))
             all_raw.append(raw)
 
     for tag in TAGS:
         for raw in _fetch(f"https://remoteok.com/api?tags={tag}"):
-            if raw.get("id") not in seen_ids:
+            if isinstance(raw, dict) and raw.get("id") not in seen_ids:
                 seen_ids.add(raw.get("id"))
                 all_raw.append(raw)
 

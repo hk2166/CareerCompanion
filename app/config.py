@@ -66,12 +66,6 @@ GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
 GOOGLE_REFRESH_TOKEN = os.environ.get("GOOGLE_REFRESH_TOKEN", "").strip()
 SENDER_EMAIL = os.environ.get("SENDER_EMAIL", "").strip()
 
-# --- Dashboard auth -------------------------------------------------------
-# Single shared password -- this dashboard can send email as you, so it must
-# not be world-open once deployed on a public Render URL.
-DASHBOARD_PASSWORD = os.environ.get("DASHBOARD_PASSWORD", "").strip()
-SESSION_SECRET = os.environ.get("SESSION_SECRET", "").strip() or "dev-only-insecure-secret"
-
 # --- Targeting ------------------------------------------------------------
 # Location filter applied to scraped postings:
 #   all              -> keep everything, only tag location (default)

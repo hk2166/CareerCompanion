@@ -27,8 +27,8 @@ def fetch_jobs():
         try:
             out.append({
                 "source": SOURCE_NAME,
-                "company": html.unescape(j.get("company_name", "")),
-                "title": html.unescape(j.get("title", "")),
+                "company": html.unescape(j.get("company_name") or ""),
+                "title": html.unescape(j.get("title") or ""),
                 "location": j.get("candidate_required_location", ""),
                 "url": j.get("url", ""),
                 "description": j.get("description", "") or "",

@@ -89,7 +89,8 @@ Keep `.env` open — you'll fill it in as you go.
 2. Wait ~2 minutes for provisioning.
 3. Left sidebar → **SQL Editor** → **New query**. Open `supabase_schema.sql`
    from this folder, paste the whole thing in, click **Run**. It creates 7
-   tables and a view. Safe to re-run.
+   tables and a view. Safe to re-run: on an existing install it only adds
+   what's missing.
 4. Left sidebar → **Project Settings** (gear) → **API**. Copy two values:
 
    | Supabase field | Goes in `.env` as |
@@ -152,6 +153,11 @@ OpenAI-compatible, so no DeepSeek-specific SDK is needed.
 
 You're creating an OAuth client so the app can send mail **as you**. Scope is
 `gmail.send` only: it can send, it cannot read your inbox.
+
+> **Shortcut:** paste `scripts/gcp_setup.sh` into Google Cloud Shell and run
+> `bash gcp_setup.sh`. It creates the project, enables the API, walks you
+> through the console steps below with direct links, and prints the three
+> `GOOGLE_*` values at the end.
 
 ### 5a. Create the project and enable the API
 
@@ -222,17 +228,10 @@ SENDER_EMAIL=you@gmail.com
 # your existing keys
 ENRICH_API_KEY=...
 PROSPEO_API_KEY=...
-
-# dashboard login
-DASHBOARD_PASSWORD=pick-something-long
-
-# cookie signing — generate a real one:
-#   .venv/bin/python -c "import secrets;print(secrets.token_hex(32))"
-SESSION_SECRET=...
 ```
 
-If `DASHBOARD_PASSWORD` is empty the dashboard is open with no login. Fine on
-localhost, **never** on a public Render URL.
+The dashboard has no login. Fine on localhost, **never** on a public URL —
+anyone who can reach it can send email as you.
 
 ---
 
@@ -349,8 +348,8 @@ git push -u origin main
    `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `DEEPSEEK_API_KEY`, `DEEPSEEK_MODEL`,
    `ENRICH_API_KEY`, `PROSPEO_API_KEY`, `GOOGLE_CLIENT_ID`,
    `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`, `SENDER_EMAIL`,
-   `DASHBOARD_PASSWORD`, `SESSION_SECRET`, `LOCATION_MODE`, `MAX_SENDS_PER_RUN`,
-   `MAX_CONTACTS_PER_COMPANY`, and `PYTHON_VERSION=3.11.9`.
+   `LOCATION_MODE`, `MAX_SENDS_PER_RUN`, `MAX_CONTACTS_PER_COMPANY`, and
+   `PYTHON_VERSION=3.11.9`.
 
 4. **Create Web Service**. First build takes ~3 minutes.
 
@@ -359,9 +358,9 @@ select the repo, and Render reads the config, prompting for each secret.
 
 ### 8c. After deploy
 
-Visit your `https://<name>.onrender.com` URL — you should get the login page.
-**If you see the dashboard without logging in, `DASHBOARD_PASSWORD` didn't get
-set.** Fix that before doing anything else; the app can send email as you.
+**The dashboard has no login**, so a public `https://<name>.onrender.com` URL
+lets anyone send email as you. Put it behind access control (or don't deploy
+it publicly) before sharing the URL with anyone.
 
 Your local `.env` and the Render environment are independent. Change a key in
 one, change it in the other.
@@ -419,7 +418,7 @@ credits — that's why "New companies to enrich" is capped per run.
 - The `service_role` Supabase key bypasses row-level security. Backend only.
 - The Gmail refresh token can send mail as you until revoked
   ([myaccount.google.com/permissions](https://myaccount.google.com/permissions)).
-- Always set `DASHBOARD_PASSWORD` before exposing the app publicly.
+- The dashboard has no login — don't expose it on a public URL.
 - Scraped job descriptions are passed to DeepSeek as untrusted data inside
   explicit delimiters, and the system prompt tells it never to follow
   instructions found in them. That's a deliberate prompt-injection guard —

@@ -12,14 +12,17 @@ Two classes of violation:
              with the violations fed back; if a retry still fails, the draft is
              saved flagged so the reviewer sees exactly what to check.
   * SOFT  -- tone problems that make it read AI-written (banned cliché
-             phrases, em dashes, markdown, over-length). Also fed back on
-             retry, and surfaced to the reviewer if they persist.
+             phrases, em dashes, markdown, over-length) or templated (nothing
+             in it comes from this job posting -- see posting_terms). Also fed
+             back on retry, and surfaced to the reviewer if they persist.
 
 The philosophy matches the rest of the app: nothing sends without a human, so
 the guard's job is to make fabrication *visible*, not to silently drop drafts.
 """
 
+import html
 import re
+from pathlib import Path
 
 # Phrases that instantly read as AI-generated cold email. Case-insensitive,
 # matched as substrings of the lowercased body/subject.
@@ -120,6 +123,128 @@ _NUMBER_RE = re.compile(r"\d[\d,.]*%?")
 MAX_BODY_WORDS = 150   # prompt asks ~120; guard allows headroom before flagging
 MAX_SUBJECT_CHARS = 78
 
+# Sites where a link means "the candidate's profile". Any link on one of these
+# (or on a host the candidate's own links use) must be one of their real URLs:
+# the model has invented github.com/<guessed-name> before.
+PROFILE_HOSTS = {
+    "github.com", "gitlab.com", "linkedin.com", "leetcode.com",
+    "codeforces.com", "codechef.com", "hackerrank.com", "kaggle.com",
+    "huggingface.co", "medium.com", "dev.to", "x.com", "twitter.com",
+    "instagram.com", "behance.net", "dribbble.com",
+}
+_URL_RE = re.compile(
+    r"(?:https?://)?(?:www\.)?((?:[a-z0-9-]+\.)+[a-z]{2,})(/[^\s<>\"')\]]*)?",
+    re.IGNORECASE)
+_PHONE_RE = re.compile(r"\+?\d[\d ().-]{7,}\d")
+
+# ── Grounding: does the email use anything from THIS posting? ──────────────
+# A templated email names the role and company and then talks only about the
+# candidate, so it could go to any company unchanged. A grounded one picks up
+# something only this posting says: what the team builds, a tool it names, a
+# problem the role owns. The check: the draft must reuse posting vocabulary
+# that is uncommon (not everyday English, not job-ad boilerplate) and appears
+# nowhere in the candidate's own material, the job title or the company name
+# -- words from those prove nothing about having read the posting.
+
+# Everyday English + words most job ads share, built from data by
+# scripts/build_common_words.py. Matched by stem, so plurals go too.
+COMMON_WORDS_FILE = Path(__file__).with_name("common_words.txt")
+# Outreach and job-ad vocabulary that is uncommon in general English but
+# standard in these emails, so it never shows the posting was read.
+_OUTREACH_WORDS = """
+    applying internship internships intern interns fresher stipend resume
+    attached onsite fullstack backend frontend startup startups hiring
+    ai ml api apis ui ux hr cs e.g i.e u.s etc li url hq pto eeo eoe usd
+    phd bsc msc bs ms ny est pst cet
+""".split()
+
+# Words in a posting, keeping tech spellings whole: Node.js, C++, C#, ROS2.
+_WORD_RE = re.compile(r"[A-Za-z][A-Za-z0-9+#]*(?:\.[A-Za-z0-9]+)*")
+# A capitalized word mid-sentence (not a sentence or bullet start): a product,
+# tool or proper noun -- "using Kafka", "on NVIDIA Jetson".
+_MIDSENTENCE_CAP_RE = re.compile(
+    r"(?<=[A-Za-z0-9,;:(/&]) +([A-Z][A-Za-z0-9+#]*(?:\.[A-Za-z0-9]+)*)")
+# Scraped postings arrive as HTML with links: neither is the posting's content.
+_TAG_RE = re.compile(r"<[^>]*>")
+_LINK_RE = re.compile(
+    r"\S+://\S+|www\.\S+|"
+    r"\b[\w.-]+\.(?:com|net|org|io|ai|co|dev|app|gif|png|jpe?g|svg)\b\S*",
+    re.IGNORECASE)
+
+MIN_POSTING_TERMS = 8   # a thinner posting has nothing to ground in; skip
+
+
+def _stem(word):
+    """Crude stem so 'payments'/'payment' and 'reconcile'/'reconciliation'
+    match: lowercase, drop a plural s, keep the first 7 letters."""
+    w = word.lower()
+    if len(w) > 4 and w.endswith("s") and not w.endswith("ss"):
+        w = w[:-1]
+    return w[:7]
+
+
+def _load_common_stems():
+    lines = COMMON_WORDS_FILE.read_text(encoding="utf-8").splitlines()
+    words = [l for l in lines if l and not l.startswith("#")] + _OUTREACH_WORDS
+    return {_stem(w) for w in words}
+
+
+_COMMON_STEMS = _load_common_stems()
+
+
+def posting_text(posting):
+    """A scraped posting with its HTML tags, entities and links removed."""
+    return _LINK_RE.sub(" ", _TAG_RE.sub(" ", html.unescape(posting or "")))
+
+
+def posting_words(posting):
+    return _WORD_RE.findall(posting_text(posting))
+
+
+def _looks_named(word):
+    """PyTorch, AWS, Node.js, C++, ROS2: internal capitals, digits or tech
+    punctuation mark a specific tool or name, wherever it sits."""
+    return any(c.isupper() for c in word[1:]) or any(c in "0123456789+#." for c in word)
+
+
+def posting_terms(posting, *, common_text=""):
+    """The posting's distinctive vocabulary as {stem: (word, named)}, named
+    terms first, then most-used first. `named` marks tools and proper nouns,
+    specific enough to count on their own. Leaves out common words, IDs like
+    'R67616', and every word in common_text (the candidate's own material,
+    the job title, the company name)."""
+    text = posting_text(posting)
+    common = {_stem(w) for w in _WORD_RE.findall(common_text or "")} | _COMMON_STEMS
+    words = _WORD_RE.findall(text)
+    named = ({_stem(w) for w in words if _looks_named(w)}
+             | {_stem(w) for w in _MIDSENTENCE_CAP_RE.findall(text)})
+    counts, spelling = {}, {}
+    for w in words:
+        s = _stem(w)
+        if (s in common or len(w) < 2 or (len(w) < 4 and s not in named)
+                or re.search(r"\d{3,}", w)):
+            continue
+        counts[s] = counts.get(s, 0) + 1
+        spelling.setdefault(s, w)
+    order = sorted(counts, key=lambda s: (s not in named, -counts[s]))
+    return {s: (spelling[s], s in named) for s in order}
+
+
+def grounding_problem(text, terms):
+    """A templated-email complaint, or '' when the text picks up one named
+    posting term or two ordinary ones (or the posting is too thin to judge)."""
+    if len(terms) < MIN_POSTING_TERMS:
+        return ""
+    used = {_stem(w) for w in _WORD_RE.findall(text or "")}
+    score = sum(2 if named else 1 for s, (_, named) in terms.items() if s in used)
+    if score >= 2:
+        return ""
+    examples = ", ".join(w for w, _ in list(terms.values())[:6])
+    return ("reads like a template that could go to any company: nothing in "
+            "it comes from this job posting -- tie the project to one specific "
+            f"thing the posting mentions (e.g. {examples}), in your own words, "
+            "without claiming experience the profile doesn't show")
+
 
 def _digits_key(token):
     """'4,000' -> '4000', '91.4%' -> '91.4' -- so formatting differences
@@ -131,8 +256,52 @@ def _numbers_in(text):
     return {_digits_key(m) for m in _NUMBER_RE.findall(text or "")}
 
 
+def _norm_url(host, path=""):
+    """'https://www.GitHub.com/hk2166/' and 'github.com/hk2166.' (end of a
+    sentence) both -> 'github.com/hk2166'."""
+    path = re.split(r"[?#]", path or "")[0].rstrip(".,;:!?/")
+    if path.endswith(".git"):
+        path = path[:-4]
+    return f"{host}{path}".lower()
+
+
+def urls_in(text):
+    """Normalized host+path of every link-looking token in text."""
+    return {_norm_url(h, p) for h, p in _URL_RE.findall(text or "")}
+
+
+def outgoing_problems(text, *, known_urls, phone=""):
+    """What must stop an email from going out: a link on a profile site that
+    isn't one of the candidate's real URLs, or the candidate's phone number.
+    Returns a list of human-readable problems (empty = OK to send)."""
+    problems = []
+    known = set()
+    for u in known_urls or []:
+        known |= urls_in(u)
+    watched = PROFILE_HOSTS | {k.split("/")[0] for k in known}
+    bad = []
+    for host, path in _URL_RE.findall(text or ""):
+        host = host.lower()
+        url = _norm_url(host, path)
+        if url != host and host in watched and url not in known and url not in bad:
+            bad.append(url)
+    if bad:
+        problems.append(
+            f"links that aren't any of the candidate's real URLs (likely "
+            f"invented): {', '.join(bad)} -- use only the exact links given, "
+            f"or leave the link out")
+
+    digits = re.sub(r"\D", "", phone or "")[-10:]
+    if len(digits) >= 7 and any(digits in re.sub(r"\D", "", m)
+                                for m in _PHONE_RE.findall(text or "")):
+        problems.append("contains the candidate's phone number -- it must "
+                        "never be sent")
+    return problems
+
+
 def verify_draft(subject, body, *, source_text, candidate_first_name,
-                 contact_first_name="", employers=None):
+                 contact_first_name="", employers=None, known_urls=None,
+                 phone="", posting="", common_text=""):
     """Check one generated draft against the material it was allowed to use.
 
     source_text: everything the model was given as ground truth -- the
@@ -142,6 +311,15 @@ def verify_draft(subject, body, *, source_text, candidate_first_name,
     employers: the candidate's employer names from the resumes. A draft that
     names two or more, or uses any held-at-the-same-time phrasing, is
     hard-flagged -- concurrent internships must never surface in outreach.
+
+    known_urls / phone: when given, invented profile links and the phone
+    number are hard-flagged (see outgoing_problems -- the sender re-runs the
+    same check right before sending).
+
+    posting / common_text: the job description, and everything else the
+    model was given (candidate material, job title, company name). A draft
+    that uses nothing distinctive from the posting is soft-flagged as a
+    template (see posting_terms). Skipped when no posting is given.
 
     Returns (hard_violations, soft_violations) -- two lists of human-readable
     strings. Empty lists mean the draft passed.
@@ -181,6 +359,11 @@ def verify_draft(subject, body, *, source_text, candidate_first_name,
         hard.append(f"claims years of experience ('{yoe.group(0)}') -- "
                     f"the candidate is a student, this is fabricated")
 
+    # ── HARD: invented links / phone number ───────────────────────────────
+    if known_urls is not None or phone:
+        hard += outgoing_problems(f"{subject}\n{body}",
+                                  known_urls=known_urls or [], phone=phone)
+
     # ── HARD: placeholder text ────────────────────────────────────────────
     ph = _PLACEHOLDER_RE.search(body) or _PLACEHOLDER_RE.search(subject)
     if ph:
@@ -207,6 +390,13 @@ def verify_draft(subject, body, *, source_text, candidate_first_name,
     if found:
         soft.append("cliché phrases that read AI-written: "
                     + "; ".join(f"'{p}'" for p in found[:4]))
+
+    # ── SOFT: templated, nothing from this posting ────────────────────────
+    if posting:
+        generic = grounding_problem(
+            f"{subject}\n{body}", posting_terms(posting, common_text=common_text))
+        if generic:
+            soft.append(generic)
 
     # ── SOFT: formatting ──────────────────────────────────────────────────
     if _EM_EN_DASH_RE.search(body) or _EM_EN_DASH_RE.search(subject):

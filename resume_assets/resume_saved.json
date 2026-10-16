@@ -1,0 +1,687 @@
+{
+  "activities": [
+    {
+      "detail": "",
+      "id": "act-opensource",
+      "text": "Contributed to open-source communities like **FOSSIA** and the **AsyncAPI**, where I raised 8 PR and out of which 2 are closed."
+    },
+    {
+      "detail": "Led the technical team in designing and developing a robotic soccer team for a competitive event.",
+      "id": "act-robosoccer",
+      "text": "**Head of Technical Team, RoboSoccer – TEKRON Fest**"
+    },
+    {
+      "detail": "",
+      "id": "act-lfr",
+      "text": "**Core member** of the **Robotics LFR Workshop** at college, mentoring juniors and assisting in hands-on robotics sessions."
+    },
+    {
+      "detail": "",
+      "id": "act-unstop",
+      "text": "As a **Campus Ambassador for Unstop**, I introduced my peers to new competitions and opportunities"
+    }
+  ],
+  "certifications": [
+    {
+      "date": "August 2025",
+      "description": "Developed a web app to visualize ongoing and upcoming forest fires with prediction confidence using remote sensing, deep learning, and simulation models.",
+      "id": "cert-bah",
+      "issuer": "Hack 2 Skill",
+      "title": "Bhartiya Antariksh hackathon",
+      "url": "https://certificate.hack2skill.com/user/isrobah25/2025H2S06BAH25-P00137"
+    },
+    {
+      "date": "April 2025",
+      "description": "Completed Deloitte Australia’s virtual internship program, gaining hands-on experience in data analysis and visualization.",
+      "id": "cert-deloitte",
+      "issuer": "Forage",
+      "title": "Data Analytics Job Simulation",
+      "url": "https://forage-uploads-prod.s3.amazonaws.com/completion-certificates/9PBTqmSxAf6zZTseP/io9DzWKe3PTsiS6GG_9PBTqmSxAf6zZTseP_9H4DQsasCkSFw6eWc_1744828816645_completion_certificate.pdf"
+    },
+    {
+      "date": "April 2025",
+      "description": "Gained comprehensive knowledge of Critical Infrastructure Protection (CIP).",
+      "id": "cert-opswat",
+      "issuer": "OPSWAT",
+      "title": "Introduction to Critical infrastructure protection",
+      "url": "https://learn.opswatacademy.com/certificate/ocxzfZtcgw"
+    },
+    {
+      "date": "December 2024",
+      "description": "Acquired core skills in API functionality, testing, and development using Postman.",
+      "id": "cert-postman",
+      "issuer": "Postman",
+      "title": "Postman API Fundamentals Student Expert",
+      "url": "https://drive.google.com/file/d/16kTXqtowlzIs0zZInNWnNMkMowbD7cbN/view?usp=sharing"
+    },
+    {
+      "date": "December 2024",
+      "description": "Completed a **Solution Architecture Job Simulation** by AWS, where I designed a simple and scalable hosting architecture using Elastic Beanstalk for a client experiencing growth and slow response times.",
+      "id": "cert-aws",
+      "issuer": "Forage",
+      "title": "Solutions Architecture Job Simulation",
+      "url": "https://forage-uploads-prod.s3.amazonaws.com/completion-certificates/pmnMSL4QiQ9JCgE3W/kkE9HyeNcw6rwCRGw_pmnMSL4QiQ9JCgE3W_9H4DQsasCkSFw6eWc_1733463645643_completion_certificate.pdf"
+    }
+  ],
+  "education": [
+    {
+      "dates": "2024 - 2028",
+      "degree": "**Bachelor of Technology** (AI ML)",
+      "grade": "6.7/10.0",
+      "id": "edu-nst",
+      "location": "Pune",
+      "school": "Newton School of Technology (ADYPU)"
+    },
+    {
+      "dates": "",
+      "degree": "**Bachelor of Technology** (AI ML)",
+      "grade": "",
+      "id": "edu-nst-ai_ml",
+      "location": "Pune",
+      "school": "Newton School of Technology (ADYPU)"
+    },
+    {
+      "dates": "2024 - 2028",
+      "degree": "**Other** (Data Science)",
+      "grade": "7.0/10.0",
+      "id": "edu-iitm",
+      "location": "",
+      "school": "Indian Institute of Technology Madras"
+    }
+  ],
+  "email": "hemant.k@adypu.edu.in",
+  "experience": [
+    {
+      "bullets": [
+        "Building and maintaining software solutions for InboxKit’s email infrastructure and deliverability platform.",
+        "Working across both software and hardware domains to solve real-world engineering challenges.",
+        "Designing, implementing, and optimizing scalable backend systems and internal tools.",
+        "Collaborating closely with cross-functional teams to develop reliable, high-performance solutions.",
+        "Taking ownership of features from development through deployment while continuously learning and improving."
+      ],
+      "dates": "July 2026 - Present",
+      "id": "exp-inboxkit",
+      "location": "Gurgaon",
+      "org": "InboxKit",
+      "title": "SDE + Hardware Intern"
+    },
+    {
+      "bullets": [
+        "**Tech:** Python, Spring Boot, PostgreSQL, REST APIs, LLMs, Docker",
+        "Developed AI-powered backend services using Python and Spring Boot, supporting enterprise-scale automation workflows.",
+        "Designed PostgreSQL queries and optimized data retrieval processes for structured business datasets.",
+        "Built REST APIs enabling seamless integration between AI services and business applications.",
+        "Collaborated with engineering teams to deliver scalable, data-driven solutions for real-world operational requirements."
+      ],
+      "dates": "February 2026 - July 2026",
+      "id": "exp-gpunet",
+      "location": "Bengluru",
+      "org": "GPU.NET",
+      "title": "AI Engineer Intern"
+    },
+    {
+      "bullets": [
+        "**Tech:** HTML, CSS, JS, React.js, Figma",
+        "**Features:** Designed and built responsive UI components for an AI-based recruitment platform, created wireframes and prototypes in Figma, implemented frontend from design to code",
+        "**Outcomes:** Gained hands-on experience in end-to-end UI/UX workflow, improved proficiency in React.js, and learned to bridge the gap between design and frontend development"
+      ],
+      "dates": "February 2025 - July 2025",
+      "id": "exp-mastudio",
+      "location": "Online",
+      "org": "The MA Studio",
+      "title": "Web Developer"
+    }
+  ],
+  "links": [
+    {
+      "label": "LinkedIn",
+      "url": "https://www.linkedin.com/in/hemant9610/"
+    },
+    {
+      "label": "Github",
+      "url": "https://github.com/hk2166"
+    },
+    {
+      "label": "Codeforces",
+      "url": "https://codeforces.com/profile/Hemant9610"
+    },
+    {
+      "label": "Leetcode",
+      "url": "https://leetcode.com/u/Hemant9610/"
+    },
+    {
+      "label": "Personal Portfolio",
+      "url": "https://www.byhemant.tech/"
+    }
+  ],
+  "name": "Hemant Yadav",
+  "phone": "+919610769080",
+  "projects": [
+    {
+      "bullets": [
+        "**Tech:** Python, PyTorch, YOLOv8, OpenCV, ONNX Runtime, Streamlit",
+        "**Features:** Fine-tuned YOLOv8 on ~4,000 images to detect traffic cones, barriers, and stop signs, integrated geometry-based distance estimation using the pinhole camera model, and developed an interactive Streamlit interface for real-time inference and visualization.",
+        "**Outcomes:** Achieved **91.4% mAP@0.5**, optimized the model for edge deployment using ONNX and INT8 quantization with up to **4× CPU speedup**, and benchmarked multiple model variants to identify the optimal accuracy-latency trade-off for robotics applications."
+      ],
+      "date": "July 2026",
+      "id": "proj-robonav",
+      "links": [
+        {
+          "label": "Github",
+          "url": "https://github.com/hk2166/l01-hk2166/tree/main"
+        },
+        {
+          "label": "Demo",
+          "url": "https://drive.google.com/file/d/1al6o-akTHUYZ-l1AtybELL-RKQA5upAl/view"
+        }
+      ],
+      "name": "Robotics Navigation AI"
+    },
+    {
+      "bullets": [
+        "**Tech:** Python, FastAPI, PyTorch, faster-whisper, librosa, Gradio",
+        "**Features:** Developing a local, zero-configuration desktop app allowing non-technical users to clone and fine-tune their voice without writing a single line of code; built automated UI feedback routines for audio validation (SNR, clipping detection).",
+        "**Outcomes:** Abstracting complex ML workflows (VAD chunking, training loops) into a seamless, code-free visual interface; ensures absolute data privacy by executing all transcription and synthesis 100% locally on native hardware with zero cloud dependencies."
+      ],
+      "date": "April 2026",
+      "id": "proj-voiceforge",
+      "links": [
+        {
+          "label": "Github",
+          "url": "https://github.com/hk2166/Modulizer"
+        }
+      ],
+      "name": "VoiceForge"
+    },
+    {
+      "bullets": [
+        "Built a full-stack web app to convert videos into optimized binary frames and generate Arduino-ready .ino code for ESP32 OLED/TFT displays.",
+        "Implemented FFmpeg-based frame extraction, Floyd–Steinberg dithering, frame deduplication, and real-time processing with Server-Sent Events (SSE).",
+        "**Tech Stack:** FastAPI, React, TypeScript, Python, FFmpeg, Docker, PostgreSQL (Neon), ESP32, Arduino."
+      ],
+      "date": "April 2026",
+      "id": "proj-pixabyte",
+      "links": [
+        {
+          "label": "Github",
+          "url": "https://github.com/hk2166/pixbyte"
+        },
+        {
+          "label": "Demo",
+          "url": "https://pixbyte-1.onrender.com/"
+        }
+      ],
+      "name": "PixaByte"
+    },
+    {
+      "bullets": [
+        "Analyzed 10,000+ student records using Python, Pandas, NumPy, and SQL to identify key burnout drivers and behavioral patterns.",
+        "Performed exploratory data analysis (EDA), feature correlation analysis, and statistical testing to uncover relationships between academic workload, sleep habits, and stress levels.",
+        "Built interactive visualizations and KPI dashboards using Matplotlib and Seaborn to track trends across multiple demographic and academic factors.",
+        "Generated actionable insights that improved understanding of burnout indicators and supported data-driven decision making."
+      ],
+      "date": "March 2026",
+      "id": "proj-studentburnout",
+      "links": [
+        {
+          "label": "Github",
+          "url": "https://github.com/BOXER78/Mock-thetha_Mera_Bharat_Mahan_Student_Mental_Health_Burnout_Analysis"
+        },
+        {
+          "label": "Demo",
+          "url": "https://github.com/BOXER78/Mock-thetha_Mera_Bharat_Mahan_Student_Mental_Health_Burnout_Analysis"
+        }
+      ],
+      "name": "Student Mental Health Burnout Analysis"
+    },
+    {
+      "bullets": [
+        "Built an automated data collection pipeline aggregating information from 48+ sources into a centralized analytics platform.",
+        "Designed ETL workflows for extracting, cleaning, and storing large volumes of structured and unstructured data.",
+        "Developed search and trend-analysis features to identify emerging topics and patterns across multiple data streams.",
+        "Implemented automated reporting and dashboard functionality to improve visibility into real-time data insights."
+      ],
+      "date": "March 2026",
+      "id": "proj-livesync",
+      "links": [
+        {
+          "label": "Github",
+          "url": "https://github.com/hk2166/ai_news_aggregator"
+        },
+        {
+          "label": "Demo",
+          "url": "https://ai-news-aggregator-grhq.onrender.com/"
+        }
+      ],
+      "name": "LiveSync"
+    },
+    {
+      "bullets": [
+        "**Tech:** Python, FAISS, Gemini API, Vector Embeddings, NLP",
+        "**Features:** PDF and text file uploads, natural language querying, semantic search, context-grounded answer generation",
+        "**Outcomes:** Developed skills in RAG architecture, vector databases, LLM integration, and NLP pipelines"
+      ],
+      "date": "February 2026",
+      "id": "proj-docuassist",
+      "links": [
+        {
+          "label": "Github",
+          "url": "https://github.com/hk2166/RAG_AgenticVoice.git"
+        },
+        {
+          "label": "Demo",
+          "url": "https://rag-agenticvoice-1.onrender.com/"
+        }
+      ],
+      "name": "DocuAssist-Agent"
+    },
+    {
+      "bullets": [
+        "Designed a data-driven event management platform supporting ticket sales, capacity planning, and attendance tracking.",
+        "Built reporting modules to monitor booking trends, event performance, and customer engagement metrics.",
+        "Developed dashboards for organizers to analyze registrations, occupancy rates, and operational KPIs.",
+        "Managed relational database structures for efficient storage and retrieval of event analytics data."
+      ],
+      "date": "February 2026",
+      "id": "proj-evenizer",
+      "links": [
+        {
+          "label": "Github",
+          "url": "https://github.com/hk2166/Evenizer"
+        },
+        {
+          "label": "Demo",
+          "url": "https://evenizer-frontend.onrender.com/"
+        }
+      ],
+      "name": "Evenizer"
+    },
+    {
+      "bullets": [
+        "Cleaned, transformed, and preprocessed raw datasets to ensure data quality and reliability for analysis.",
+        "Conducted exploratory data analysis (EDA) and developed key performance indicators (KPIs) to identify trends, patterns, and data distribution insights.",
+        "Generated actionable business insights through data visualization and analysis, supporting strategic decision-making and planning."
+      ],
+      "date": "February 2026",
+      "id": "proj-salary",
+      "links": [
+        {
+          "label": "Github",
+          "url": "https://docs.google.com/spreadsheets/d/10Zr4-H4W5wVS3i861GQ3A8XdhRB2_Lff59jkbuhrark/edit?usp=sharing"
+        },
+        {
+          "label": "Demo",
+          "url": "https://docs.google.com/spreadsheets/d/10Zr4-H4W5wVS3i861GQ3A8XdhRB2_Lff59jkbuhrark/edit?usp=sharing"
+        }
+      ],
+      "name": "Salary Distribution Analysis"
+    },
+    {
+      "bullets": [
+        "**Tech:** React Native, JavaScript",
+        "**Features:** Shared trip expense splitting, group expense tracking, settlement calculation",
+        "**Outcomes:** Built cross-platform mobile development skills in UI/UX design and state management"
+      ],
+      "date": "November 2025",
+      "id": "proj-splitbuddy",
+      "links": [
+        {
+          "label": "Github",
+          "url": "https://github.com/hk2166/SplitBuddy.git"
+        },
+        {
+          "label": "Demo",
+          "url": "https://drive.google.com/file/d/19kevxFwEun7sER4YOMhImfAbyp45-f9Q/view"
+        }
+      ],
+      "name": "SplitBuddy"
+    },
+    {
+      "bullets": [
+        "Objectives: Gain an overview of OpenCV by building a gesture controlled game interface.",
+        "Insights: Combo gestures (e.g., Pinky+Ring) enable complex moves like ”Jump Right” effectively.",
+        "Tech Stack: Python, OpenCV, MediaPipe, PyAutoGUI, PyWebview."
+      ],
+      "date": "November 2025",
+      "id": "proj-pyhandcontrol",
+      "links": [
+        {
+          "label": "Github",
+          "url": "https://github.com/hk2166/MarioByGesture"
+        },
+        {
+          "label": "Demo",
+          "url": "https://drive.google.com/file/d/1RZq7wnki-bcyTEofiraeZo_XcgehpVZd/view?usp=sharing"
+        }
+      ],
+      "name": "PyHandControl"
+    },
+    {
+      "bullets": [
+        "**Tech:** JavaScript/TypeScript, Google Gemini API",
+        "**Features:** Speech assessment, multilingual chatbot, quiz generation, worksheet creator, visual learning aids",
+        "**Outcomes:** Gained hands-on experience in real-time AI integration, multilingual NLP, and TypeScript development"
+      ],
+      "date": "July 2025",
+      "id": "proj-sahayak",
+      "links": [
+        {
+          "label": "Github",
+          "url": "https://github.com/hk2166/Sahayak"
+        },
+        {
+          "label": "Demo",
+          "url": "https://sahayak-hazel.vercel.app/"
+        }
+      ],
+      "name": "Sahayak - Ai Teaching assistant"
+    },
+    {
+      "bullets": [
+        "Hardware: ESP32, NRF24L01",
+        "Experimented with wireless communication reliability and interference patterns.",
+        "Analyzed packet loss, signal overlap, and protocol behavior.",
+        "Gained practical experience with embedded RF systems"
+      ],
+      "date": "April 2025",
+      "id": "proj-wirelessrf",
+      "links": [
+        {
+          "label": "Demo",
+          "url": "https://drive.google.com/file/d/19OOxqK_zkmUpfMP-HH-tpK_bj3w6TVO6/view"
+        }
+      ],
+      "name": "Wireless Communication RF Experimentation System"
+    },
+    {
+      "bullets": [
+        "Tech: Microcontrollers, Sensors, Embedded Control",
+        "Led the technical team in designing and implementing a competitive robotic soccer system.",
+        "Worked on motion control, sensor integration, and real-time decision logic."
+      ],
+      "date": "February 2025",
+      "id": "proj-robosoccer",
+      "links": [
+        {
+          "label": "Github",
+          "url": "https://drive.google.com/drive/folders/1OtVl8_5JBFcPikPbbKCc1jvKtG4VpV36?usp=sharing"
+        },
+        {
+          "label": "Demo",
+          "url": "https://drive.google.com/drive/folders/1OtVl8_5JBFcPikPbbKCc1jvKtG4VpV36?usp=sharing"
+        }
+      ],
+      "name": "RoboSoccer Bot"
+    },
+    {
+      "bullets": [
+        "Hardware: Microcontroller, Motors, Gripper, Sensors",
+        "Designed and built a mobile robot capable of object pickup and placement.",
+        "Implemented motion control logic for navigation and coordinated grasping.",
+        "Tuned system for real-time performance under competition constraints."
+      ],
+      "date": "January 2025",
+      "id": "proj-pickgrab",
+      "links": [
+        {
+          "label": "Github",
+          "url": "https://drive.google.com/drive/folders/1dIINwuAqmY1hnmjVZA0NzMQFIOJzbs9Y"
+        },
+        {
+          "label": "Demo",
+          "url": "https://drive.google.com/drive/folders/1dIINwuAqmY1hnmjVZA0NzMQFIOJzbs9Y"
+        }
+      ],
+      "name": "Pick-and-Grab Robot"
+    },
+    {
+      "id": "proj-yv70qa",
+      "name": "Autonomous Delivery Bot",
+      "date": "",
+      "links": [
+        {
+          "label": "https://drive.google.com/drive/folders/1_XHzV9SoRF1HR5XXcKx-C_uHSrEN0dzL?usp=sharing",
+          "url": ""
+        }
+      ],
+      "bullets": [
+        "Built a 5 kg-payload delivery robot using lidar SLAM, Nav2 navigation and micro-ROS stepper firmware with safety stops.",
+        "Added AprilTag camera localization and a lidar-guided escape for when the robot gets stuck, so it recovers on its own.",
+        "Shipped a web app for the whole office: call the robot to a place, a fair request queue, and an admin dashboard with a live map."
+      ]
+    }
+  ],
+  "skills": [
+    {
+      "category": "Computer Language",
+      "id": "skill-languages",
+      "items": "Bash Scripting, CSS, HTML, JavaScript, Python, SQL, TypeScript, SAM Efficiency & Prompting"
+    },
+    {
+      "category": "Databases & Data Tools",
+      "id": "skill-databases",
+      "items": "MySQL, NoSQL, PostgreSQL, Supabase"
+    },
+    {
+      "category": "AI / ML",
+      "id": "skill-aiml",
+      "items": "Machine Learning, OpenAI API, PyTorch, RAG, Scikit-learn, Computer Networks, Natural Language Processing, Vector Embeddings"
+    },
+    {
+      "category": "APIs & Testing",
+      "id": "skill-apis",
+      "items": "API, API testing, OAuth 2.0, Gemini API"
+    },
+    {
+      "category": "Cloud & DevOps",
+      "id": "skill-cloud",
+      "items": "Docker Compose, Git and Github, GitHub Actions, Docker, YOLO vs. Faster R-CNN"
+    },
+    {
+      "category": "Frameworks & Libraries",
+      "id": "skill-frameworks",
+      "items": "Bootstrap, Express JS, FastAPI, Node.js, NumPy, OpenCV, Pandas, Prisma ORM, React, React Native, SciPy, Tailwind, Tailwind CSS"
+    }
+  ],
+  "summaries": {
+    "dev": "Software engineer with a passion for building products that solve real-world problems through clean architecture and scalable systems. Experienced in taking ideas from concept to deployment by designing backend services, full-stack applications, and automation platforms. Enjoy solving engineering challenges involving performance, APIs, and distributed systems, with a strong interest in building reliable software that users depend on every day.",
+    "ai_ml": "AI engineer passionate about applying machine learning to practical problems rather than building models in isolation. Experience spans computer vision, large language models, and edge AI through projects involving autonomous navigation, voice AI, and intelligent document understanding. Enjoy experimenting with new ideas, benchmarking models, and translating research concepts into deployable systems.",
+    "data": "Data enthusiast who enjoys uncovering patterns from complex datasets and transforming them into actionable insights. Experienced in exploratory data analysis, statistical reasoning, visualization, and building analytical pipelines through projects in healthcare, education, and business analytics. Passionate about using data to support informed decision-making and solve meaningful problems.",
+    "robotics": "Robotics engineer driven by the challenge of making machines perceive, reason, and interact with the physical world. Built autonomous navigation, robotic control, embedded communication, and computer vision systems through robotics competitions and hands-on engineering projects. Interested in robot perception, autonomous systems, and the intersection of AI with real-world hardware.",
+    "startup": "Builder passionate about creating AI products that people can actually use. From multilingual education tools and voice AI to computer vision systems and intelligent automation, I enjoy turning ambitious ideas into polished products by combining strong engineering with practical machine learning. I thrive in fast-moving teams where ownership, experimentation, and shipping quickly matter."
+  },
+  "tracks": {
+    "dev": {
+      "education": [
+        "edu-nst",
+        "edu-iitm"
+      ],
+      "experience": [
+        "exp-gpunet",
+        "exp-mastudio"
+      ],
+      "projects": [
+        "proj-pixabyte",
+        "proj-livesync",
+        "proj-docuassist",
+        "proj-evenizer",
+        "proj-splitbuddy",
+        "proj-sahayak"
+      ],
+      "certifications": [
+        "cert-bah",
+        "cert-deloitte",
+        "cert-opswat",
+        "cert-postman",
+        "cert-aws"
+      ],
+      "skills": [
+        "skill-languages",
+        "skill-databases",
+        "skill-aiml",
+        "skill-apis",
+        "skill-cloud",
+        "skill-frameworks"
+      ],
+      "activities": [
+        "act-opensource",
+        "act-robosoccer",
+        "act-lfr",
+        "act-unstop"
+      ]
+    },
+    "ai_ml": {
+      "education": [
+        "edu-nst-ai_ml"
+      ],
+      "experience": [
+        "exp-inboxkit",
+        "exp-gpunet",
+        "exp-mastudio"
+      ],
+      "projects": [
+        "proj-voiceforge",
+        "proj-docuassist",
+        "proj-pyhandcontrol",
+        "proj-sahayak"
+      ],
+      "certifications": [
+        "cert-bah",
+        "cert-deloitte",
+        "cert-opswat",
+        "cert-postman",
+        "cert-aws"
+      ],
+      "skills": [
+        "skill-languages",
+        "skill-databases",
+        "skill-aiml",
+        "skill-apis",
+        "skill-cloud",
+        "skill-frameworks"
+      ],
+      "activities": [
+        "act-opensource",
+        "act-robosoccer",
+        "act-lfr",
+        "act-unstop"
+      ]
+    },
+    "data": {
+      "education": [
+        "edu-nst",
+        "edu-iitm"
+      ],
+      "experience": [
+        "exp-gpunet",
+        "exp-mastudio"
+      ],
+      "projects": [
+        "proj-studentburnout",
+        "proj-livesync",
+        "proj-evenizer",
+        "proj-salary"
+      ],
+      "certifications": [
+        "cert-bah",
+        "cert-deloitte",
+        "cert-opswat",
+        "cert-postman",
+        "cert-aws"
+      ],
+      "skills": [
+        "skill-languages",
+        "skill-databases",
+        "skill-aiml",
+        "skill-apis",
+        "skill-cloud",
+        "skill-frameworks"
+      ],
+      "activities": [
+        "act-opensource",
+        "act-robosoccer",
+        "act-lfr",
+        "act-unstop"
+      ]
+    },
+    "robotics": {
+      "education": [
+        "edu-nst",
+        "edu-iitm"
+      ],
+      "experience": [
+        "exp-gpunet",
+        "exp-mastudio"
+      ],
+      "projects": [
+        "proj-yv70qa",
+        "proj-robosoccer",
+        "proj-pickgrab",
+        "proj-pixabyte",
+        "proj-pyhandcontrol",
+        "proj-wirelessrf"
+      ],
+      "certifications": [
+        "cert-bah",
+        "cert-deloitte",
+        "cert-opswat",
+        "cert-postman",
+        "cert-aws"
+      ],
+      "skills": [
+        "skill-languages",
+        "skill-databases",
+        "skill-aiml",
+        "skill-apis",
+        "skill-cloud",
+        "skill-frameworks"
+      ],
+      "activities": [
+        "act-opensource",
+        "act-robosoccer",
+        "act-lfr",
+        "act-unstop"
+      ]
+    },
+    "startup": {
+      "education": [
+        "edu-nst",
+        "edu-iitm"
+      ],
+      "experience": [
+        "exp-gpunet",
+        "exp-mastudio"
+      ],
+      "projects": [
+        "proj-robonav",
+        "proj-pixabyte",
+        "proj-voiceforge",
+        "proj-livesync",
+        "proj-docuassist",
+        "proj-sahayak"
+      ],
+      "certifications": [
+        "cert-bah",
+        "cert-deloitte",
+        "cert-opswat",
+        "cert-postman",
+        "cert-aws"
+      ],
+      "skills": [
+        "skill-languages",
+        "skill-databases",
+        "skill-aiml",
+        "skill-apis",
+        "skill-cloud",
+        "skill-frameworks"
+      ],
+      "activities": [
+        "act-opensource",
+        "act-robosoccer",
+        "act-lfr",
+        "act-unstop"
+      ]
+    }
+  },
+  "headings": {}
+}

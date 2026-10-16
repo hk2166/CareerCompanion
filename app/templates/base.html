@@ -22,7 +22,6 @@
   header nav { display: flex; gap: 18px; flex-wrap: wrap; }
   header nav a { color: var(--muted); font-size: 14px; }
   header nav a.active, header nav a:hover { color: var(--text); }
-  header .spacer { flex: 1; }
   main { max-width: 1180px; margin: 0 auto; padding: 26px 24px 60px; }
   h1 { font-size: 21px; margin: 0 0 4px; letter-spacing: -0.02em; }
   h2 { font-size: 16px; margin: 30px 0 12px; }
@@ -42,7 +41,7 @@
     border: 1px solid var(--border); }
   button.ok { background: var(--ok); }
   button.bad { background: transparent; color: var(--bad); border: 1px solid var(--border); }
-  input[type=text], input[type=password], input[type=number], textarea, select {
+  input[type=text], input[type=number], textarea, select {
     width: 100%; background: var(--panel-2); border: 1px solid var(--border);
     color: var(--text); border-radius: 7px; padding: 9px 11px; font: inherit; }
   textarea { resize: vertical; min-height: 90px; line-height: 1.5; }
@@ -77,6 +76,7 @@
   .banner.bad { background: rgba(248,81,73,.1); border-color: var(--bad); color: #ff7b72; }
   .banner.ok { background: rgba(63,185,80,.1); border-color: var(--ok); color: #56d364; }
 </style>
+{% block head %}{% endblock %}
 </head>
 <body>
 <header>
@@ -85,10 +85,9 @@
     <a href="/" class="{% if active=='home' %}active{% endif %}">Dashboard</a>
     <a href="/drafts" class="{% if active=='drafts' %}active{% endif %}">Review Queue</a>
     <a href="/companies" class="{% if active=='companies' %}active{% endif %}">Companies</a>
+    <a href="/resume" class="{% if active=='resume' %}active{% endif %}">Resume</a>
     <a href="/settings" class="{% if active=='settings' %}active{% endif %}">Settings</a>
   </nav>
-  <span class="spacer"></span>
-  <a href="/logout" class="muted" style="font-size:13px">Log out</a>
 </header>
 <main>
 {% block body %}{% endblock %}

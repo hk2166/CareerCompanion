@@ -14,6 +14,9 @@ Notes on the Claude path (per current API):
   * Model default is claude-opus-5. Thinking is adaptive by default -- the
     `thinking` param is omitted on purpose.
   * Sampling params (temperature/top_p) are removed on Opus 5 -- never sent.
+  * Thinking tokens count against max_tokens, so the Claude path enforces a
+    floor (CLAUDE_MIN_MAX_TOKENS); the callers' small caps are sized for the
+    visible JSON only and would otherwise truncate before any output.
   * A `refusal` stop_reason is surfaced as a RuntimeError so the pipeline
     records it against the draft instead of storing garbage.
 """
@@ -23,6 +26,9 @@ import json
 from pydantic import ValidationError
 
 from app import config
+
+# Headroom for adaptive thinking on top of the visible output.
+CLAUDE_MIN_MAX_TOKENS = 16000
 
 
 def anthropic_active():
@@ -55,7 +61,7 @@ def _anthropic_structured(system, messages, schema, max_tokens):
     try:
         response = client.messages.parse(
             model=config.ANTHROPIC_MODEL,
-            max_tokens=max_tokens,
+            max_tokens=max(max_tokens, CLAUDE_MIN_MAX_TOKENS),
             system=system,
             messages=messages,
             output_format=schema,
@@ -70,6 +76,9 @@ def _anthropic_structured(system, messages, schema, max_tokens):
         if getattr(response, "stop_details", None):
             detail = f" ({response.stop_details.explanation or response.stop_details.category})"
         raise RuntimeError(f"Claude declined this request{detail}.")
+
+    if response.stop_reason == "max_tokens":
+        raise RuntimeError("Claude hit max_tokens before finishing the output.")
 
     parsed = response.parsed_output
     if parsed is None:

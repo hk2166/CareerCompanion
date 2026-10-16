@@ -5,11 +5,11 @@ ATS companies comes from Supabase, not a local SQLite file. Render's disk is
 ephemeral, so anything that must survive a restart lives in Postgres.
 """
 
-import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from scraper.filter import matches, seniority_signal, role_category, location_signal
 from scraper.contact import extract_contact_email
+from scraper.sources.util import normalize_date, valid_uid
 from scraper.sources import (
     greenhouse, lever, ashby, workable, smartrecruiters, breezy,
     remoteok, weworkremotely, hackernews, remotive, jobicy, newsletters,
@@ -107,8 +107,8 @@ def filter_postings(postings, location_mode=None):
             "location": location,
             "location_signal": loc_sig,
             "url": p.get("url", ""),
-            "posted_at": str(p.get("posted_at") or ""),
-            "uid": p.get("uid", ""),
+            "posted_at": normalize_date(p.get("posted_at")),
+            "uid": p.get("uid", "") if valid_uid(p.get("uid")) else "",
             "role_category": role_category(title, description),
             "seniority_signal": seniority_signal(title, description),
             "posting_email": extract_contact_email(description),

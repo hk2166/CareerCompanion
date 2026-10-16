@@ -27,7 +27,7 @@ def fetch_jobs(slug):
                 "url": j.get("absolute_url", ""),
                 "description": j.get("content", ""),
                 "uid": f"greenhouse:{j.get('id')}",
-                "posted_at": j.get("updated_at", ""),
+                "posted_at": j.get("first_published") or j.get("updated_at", ""),
             })
         except Exception:
             continue

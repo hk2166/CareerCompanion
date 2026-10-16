@@ -39,6 +39,19 @@ Creates the venv if it's missing, checks `.env` exists, starts the server,
 and opens your browser to it. If it's already running, running it again just
 opens the existing tab instead of starting a second copy.
 
+## Resume editor
+
+The **Resume** page in the dashboard edits your resume live: the form is on the
+left, and the real PDF, in the same LaTeX-style template as `resume_assets/`,
+re-renders on the right as you type. One master list of experience, projects,
+certifications and skills feeds all five track variants. Tick an item to put
+it on a track, use the arrows to reorder, and write `**bold**` for bold text.
+Once saved (locally, to `resume_assets/resume_saved.json` -- the resume never
+touches Supabase), the edited resume is what gets attached
+to outreach emails, and it's also ground truth for the drafter. Until the first
+save, the original PDFs in `resume_assets/` are used. **Undo last save** restores
+the previous version.
+
 ## Stack
 
 FastAPI (API + server-rendered dashboard, one service) · Supabase (Postgres) ·
@@ -62,7 +75,12 @@ Nothing sends without a human clicking Approve. Every DeepSeek draft passes a
 **guard layer** (`app/guard.py`): any number not present in the resume profile
 or job posting, claimed years of experience, placeholder text, invented
 recipient names, and AI-cliché phrasing are caught, retried once with
-feedback, and flagged in red for the reviewer if they persist. Two independent
+feedback, and flagged in red for the reviewer if they persist. A grounding
+check also catches templated emails: a draft must pick up something specific
+from *this* posting (a tool it names, what the team builds) that isn't
+everyday English, job-ad boilerplate, or the candidate's own material. The
+common-word list behind it is `app/common_words.txt`, regenerated from the
+scraped postings by `scripts/build_common_words.py`. Two independent
 caps (`daily_send_cap` in the dashboard, `MAX_SENDS_PER_RUN` in env) limit
 volume, and batch sends are paced 20–45s apart to protect your Gmail
 reputation. Scraped job text is passed to DeepSeek as untrusted data.

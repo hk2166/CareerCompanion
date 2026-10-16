@@ -235,6 +235,14 @@ def update_draft(draft_id, patch):
     db().table("drafts").update(patch).eq("id", draft_id).execute()
 
 
+def update_draft_if_status(draft_id, patch, statuses):
+    """Apply patch only while the draft is in one of `statuses`. Returns the
+    updated row, or None if the draft had already moved on (e.g. sent)."""
+    res = (db().table("drafts").update(patch)
+           .eq("id", draft_id).in_("status", list(statuses)).execute())
+    return (res.data or [None])[0]
+
+
 def claim_draft_for_send(draft_id):
     """Atomically move a draft from 'approved' to 'sending'. Returns the row if
     THIS call won the claim, or None if the draft wasn't 'approved' anymore
@@ -256,10 +264,30 @@ def draft_queue(status=None, track=None, limit=200):
     return res.data or []
 
 
+def _select_all(table, columns):
+    """Every row of a table/view, paged -- a bare select is capped at 1000
+    rows by Supabase, which silently undercounts once the table grows."""
+    out, page, size = [], 0, 1000
+    while True:
+        res = (db().table(table).select(columns)
+               .range(page * size, page * size + size - 1).execute())
+        rows = res.data or []
+        out.extend(rows)
+        if len(rows) < size:
+            return out
+        page += 1
+
+
+def all_job_descriptions():
+    """Every scraped job description -- the corpus scripts/build_common_words.py
+    learns job-posting boilerplate from."""
+    return [r["description"] for r in _select_all("jobs", "description")
+            if r.get("description")]
+
+
 def count_drafts_by_status():
-    res = db().table("drafts").select("status").execute()
     counts = {}
-    for row in (res.data or []):
+    for row in _select_all("drafts", "status"):
         counts[row["status"]] = counts.get(row["status"], 0) + 1
     return counts
 
@@ -267,9 +295,8 @@ def count_drafts_by_status():
 def count_drafts_by_track():
     """How many drafts fall under each resume track. Read from the draft_queue
     view since role_category lives on the joined job, not the draft row."""
-    res = db().table("draft_queue").select("role_category").execute()
     counts = {}
-    for row in (res.data or []):
+    for row in _select_all("draft_queue", "role_category"):
         rc = row.get("role_category") or "dev"
         counts[rc] = counts.get(rc, 0) + 1
     return counts

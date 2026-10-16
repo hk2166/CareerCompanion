@@ -173,8 +173,10 @@ MAX_YEARS_EXPERIENCE = 3
 # posting by itself -- see filter.location_signal and the LOCATION_MODE toggle
 # wired through app/pipeline.py.
 REMOTE_SIGNALS = [
-    "remote", "work from home", "wfh", "work from anywhere", "anywhere",
-    "distributed", "fully remote", "remote-first", "remote first",
+    # No bare "anywhere"/"distributed": "build distributed systems" is not a
+    # remote signal.
+    "remote", "work from home", "wfh", "work from anywhere",
+    "distributed team", "fully remote", "remote-first", "remote first",
 ]
 INDIA_SIGNALS = [
     "india", "bengaluru", "bangalore", "hyderabad", "pune", "mumbai",

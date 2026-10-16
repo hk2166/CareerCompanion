@@ -27,7 +27,7 @@ _INDIA_PATTERNS = _compile(INDIA_SIGNALS)
 # track wins the resume assignment).
 _TRACK_PATTERNS = [(name, _compile(kws)) for name, kws in ROLE_TRACKS]
 
-_YEARS_RANGE_RE = re.compile(r"\b(\d{1,2})\s*(?:\+|-\s*\d{1,2})?\s*years?\b", re.IGNORECASE)
+_YEARS_RANGE_RE = re.compile(r"\b(\d{1,2})\s*(?:\+|[-–—]\s*\d{1,2})?\s*years?\b", re.IGNORECASE)
 _EXPERIENCE_CONTEXT_RE = re.compile(r"experience|exp\.", re.IGNORECASE)
 
 
@@ -110,7 +110,11 @@ def location_signal(location, title="", description=""):
     '' when neither is detectable. The optional LOCATION_MODE filter in
     app/pipeline.py reads this; on its own it only annotates."""
     blob = f"{(location or '').lower()} {(title or '').lower()} {(description or '').lower()}"
-    is_remote = any(p.search(blob) for p in _REMOTE_PATTERNS)
+    # Remote is judged on location + title when a location is stated: body
+    # text like "this role is not remote" would otherwise tag onsite jobs.
+    remote_blob = (blob if not (location or "").strip()
+                   else f"{location.lower()} {(title or '').lower()}")
+    is_remote = any(p.search(remote_blob) for p in _REMOTE_PATTERNS)
     is_india = any(p.search(blob) for p in _INDIA_PATTERNS)
     if is_remote and is_india:
         return "remote (india)"

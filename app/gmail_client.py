@@ -51,8 +51,8 @@ def service():
 
 def send_email(*, to, subject, body, sender=None, attachments=None):
     """Sends one plain-text email, optionally with file attachments.
-    attachments: list of (file_path, display_filename) tuples -- the recipient
-    sees display_filename, not the local file name. Returns the Gmail message
+    attachments: list of (file_path_or_bytes, display_filename) tuples -- the
+    recipient sees display_filename, not the local file name. Returns the Gmail message
     id. Raises RuntimeError with a readable message on API failure."""
     if not to or "@" not in to:
         raise RuntimeError(f"Invalid recipient address: {to!r}")
@@ -64,7 +64,7 @@ def send_email(*, to, subject, body, sender=None, attachments=None):
     msg.set_content(body)
 
     for path, display_name in (attachments or []):
-        data = Path(path).read_bytes()
+        data = path if isinstance(path, bytes) else Path(path).read_bytes()
         ctype = mimetypes.guess_type(display_name)[0] or "application/octet-stream"
         maintype, subtype = ctype.split("/", 1)
         msg.add_attachment(data, maintype=maintype, subtype=subtype,

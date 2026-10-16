@@ -3,7 +3,8 @@ on every DeepSeek draft. Pure functions, no network."""
 
 import pytest
 
-from app.guard import verify_draft, reviewer_note, feedback_message
+from app.guard import (verify_draft, reviewer_note, feedback_message,
+                       outgoing_problems, posting_terms)
 
 SOURCE = (
     "AI/ML engineer. Fine-tuned YOLOv8 on ~4,000 images to 91.4% mAP@0.5, "
@@ -161,6 +162,131 @@ def test_concurrency_phrases_flagged(phrase):
 def test_no_employers_arg_backward_compatible():
     hard, soft = _check("ML Engineer Intern application", GOOD_BODY)
     assert hard == [] and soft == []
+
+
+# ── Links and phone number (also re-checked right before sending) ─────────
+
+KNOWN = ["https://github.com/hk2166", "https://www.linkedin.com/in/hemant9610/",
+         "https://github.com/hk2166/Sahayak", "https://www.byhemant.tech/"]
+PHONE = "+919610769080"
+
+
+def test_invented_github_profile_is_blocked():
+    problems = outgoing_problems("My GitHub is github.com/hemantyadav.",
+                                 known_urls=KNOWN, phone=PHONE)
+    assert len(problems) == 1 and "github.com/hemantyadav" in problems[0]
+
+
+@pytest.mark.parametrize("text", [
+    "My GitHub is github.com/hk2166.",
+    "Code: https://GitHub.com/hk2166/Sahayak.git and www.linkedin.com/in/hemant9610",
+    "Portfolio: https://byhemant.tech",
+    "Built with React.js and Node.js, posting at jobs.lever.co/acme/123",
+])
+def test_real_links_and_unrelated_domains_pass(text):
+    assert outgoing_problems(text, known_urls=KNOWN, phone=PHONE) == []
+
+
+def test_unknown_link_on_candidates_own_site_is_blocked():
+    assert outgoing_problems("See byhemant.tech/made-up-page",
+                             known_urls=KNOWN, phone=PHONE)
+
+
+@pytest.mark.parametrize("text", ["Call me on +91 96107 69080.",
+                                  "Reach me at 9610769080 anytime"])
+def test_phone_number_is_blocked(text):
+    problems = outgoing_problems(text, known_urls=KNOWN, phone=PHONE)
+    assert any("phone" in p for p in problems)
+
+
+def test_verify_draft_hard_flags_invented_link():
+    body = GOOD_BODY.replace("Happy to share", "My GitHub is github.com/hemantyadav. Happy to share")
+    hard, _ = verify_draft("ML intern", body, source_text=SOURCE,
+                           candidate_first_name="Hemant", contact_first_name="Jo",
+                           known_urls=KNOWN, phone=PHONE)
+    assert any("hemantyadav" in h for h in hard)
+
+
+# ── Grounding: nothing from this posting means a template (soft) ───────────
+
+POSTING = (
+    "Acme AI builds computer vision for warehouse robots. You'll work on our "
+    "pick-and-place perception stack, training detection models with PyTorch "
+    "and deploying them to NVIDIA Jetson devices across the robot fleet. "
+    "Experience with ROS2 is a plus. You'll also help label edge cases from "
+    "customer warehouses and shrink inference latency on the fleet."
+)
+GROUNDED_BODY = GOOD_BODY.replace(
+    "which looks close to what your team works on",
+    "which is the kind of latency work Jetson deployment needs")
+
+
+def _grounding(body, posting=POSTING):
+    _, soft = verify_draft("ML intern", body, source_text=SOURCE + POSTING,
+                           candidate_first_name="Hemant",
+                           contact_first_name="Jo", posting=posting,
+                           common_text=SOURCE)
+    return [v for v in soft if "template" in v]
+
+
+def test_generic_draft_flagged_with_posting_examples():
+    flagged = _grounding(GOOD_BODY)
+    assert flagged and "Jetson" in flagged[0]
+
+
+def test_one_named_term_from_posting_grounds_it():
+    assert _grounding(GROUNDED_BODY) == []
+
+
+@pytest.mark.parametrize("detail, grounded", [
+    ("which could help your robots", False),               # one ordinary word
+    ("which matters for warehouse robots", True),         # two ordinary words
+    ("which fits running models on ROS2", True),           # one named term
+    ("which matters for inference latency", True),
+])
+def test_grounding_needs_one_named_or_two_ordinary_terms(detail, grounded):
+    body = GOOD_BODY.replace("which looks close to what your team works on", detail)
+    assert (_grounding(body) == []) is grounded
+
+
+def test_candidate_and_title_words_dont_count_as_grounding():
+    # YOLOv8 / ONNX / Acme AI are in the posting too, but also in the
+    # candidate's own material and the title -- using them proves nothing.
+    posting = POSTING + " We use YOLOv8 and ONNX at Acme AI."
+    assert _grounding(GOOD_BODY, posting)
+
+
+def test_title_case_headings_dont_make_common_words_count():
+    # "Who You Are" capitalizes You/Are mid-line; "I" is always capitalized.
+    # None of that is a detail from the posting.
+    posting = "Who You Are\nNice To Have\nWhat The Team Does\n" + POSTING
+    assert _grounding(GOOD_BODY, posting)
+
+
+def test_everyday_words_dont_count_as_grounding():
+    # Real drafts used to "pass" on words like these by coincidence.
+    posting = POSTING + " Someone who can check results and turn ideas around."
+    body = GOOD_BODY.replace("which looks close to what your team works on",
+                             "and someone could check the results")
+    assert _grounding(body, posting)
+
+
+def test_posting_markup_links_and_ids_are_not_terms():
+    posting = ("<h3>About</h3><ul><li>Apply at www.acme.com or "
+               "https://jobs.acme.com/R67616 &amp; see logo.gif</li></ul> " + POSTING)
+    words = {w for w, _ in posting_terms(posting, common_text=SOURCE).values()}
+    assert "Jetson" in words
+    assert not words & {"h3", "ul", "li", "www.acme.com", "acme.com", "R67616",
+                        "logo.gif", "amp"}
+
+
+def test_thin_posting_is_not_judged():
+    assert _grounding(GOOD_BODY, "Great team, apply now. Remote.") == []
+
+
+def test_no_posting_arg_backward_compatible():
+    _, soft = _check("ML intern", GOOD_BODY)
+    assert soft == []
 
 
 # ── Reporting helpers ──────────────────────────────────────────────────────

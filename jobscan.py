@@ -72,7 +72,8 @@ def build_html(jobs, generated_at):
     tracks = sorted({j["track"] for j in jobs})
     sources = sorted({j["source"] for j in jobs})
     new_count = sum(1 for j in jobs if j["new"])
-    data_json = json.dumps(jobs)
+    # Escape "</" so a scraped "</script>" can't close the inline script tag.
+    data_json = json.dumps(jobs).replace("</", "<\\/")
 
     track_opts = "".join(
         f'<option value="{t}">{html.escape(TRACK_LABELS.get(t, t))}</option>' for t in tracks)
@@ -157,7 +158,7 @@ function render(){
  $("rows").innerHTML=rows.map(j=>'<tr>'+
    '<td>'+(j.new?'<span class="newbadge">NEW</span>':'')+'</td>'+
    '<td>'+esc(j.company)+'</td>'+
-   '<td>'+(j.url?'<a href="'+esc(j.url)+'" target="_blank" rel="noopener">'+esc(j.title)+'</a>':esc(j.title))+'</td>'+
+   '<td>'+(/^https?:\/\//i.test(j.url||'')?'<a href="'+esc(j.url)+'" target="_blank" rel="noopener">'+esc(j.title)+'</a>':esc(j.title))+'</td>'+
    '<td>'+tag(j.track)+'</td>'+
    '<td class="muted">'+esc(j.seniority||'-')+'</td>'+
    '<td class="muted">'+esc(j.location||j.location_signal||'-')+'</td>'+
@@ -235,7 +236,7 @@ def main():
     # sort newest-first-ish: new flag then title
     report.sort(key=lambda j: (not j["new"], j["company"].lower()))
 
-    with open(OUT_CSV, "w", newline="") as f:
+    with open(OUT_CSV, "w", newline="", encoding="utf-8") as f:
         cols = ["new", "company", "title", "track", "seniority", "location",
                 "source", "posted_at", "url"]
         w = csv.DictWriter(f, fieldnames=cols, extrasaction="ignore")
@@ -243,7 +244,7 @@ def main():
         w.writerows(report)
 
     generated = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
-    OUT_HTML.write_text(build_html(report, generated))
+    OUT_HTML.write_text(build_html(report, generated), encoding="utf-8")
 
     print(f"\nWrote {len(report)} roles:\n  {OUT_HTML}\n  {OUT_CSV}")
     if args.open:

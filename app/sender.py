@@ -17,9 +17,8 @@ import random
 import threading
 import time
 from datetime import datetime, timezone
-from pathlib import Path
 
-from app import config, store, gmail_client, profiles
+from app import config, drafter, guard, store, gmail_client, profiles, resume
 
 # Randomized delay between batch sends (seconds). Bursts hurt deliverability.
 SEND_GAP_RANGE = (20, 45)
@@ -33,21 +32,31 @@ def _now():
     return datetime.now(timezone.utc).isoformat()
 
 
+def _job(draft):
+    return store.get_job(draft["job_id"]) if draft.get("job_id") else None
+
+
 def _resume_attachment(draft):
-    """(file_path, display_name) for the resume matching this draft's job
-    track, or None if the file isn't on disk. The recipient always sees a
-    clean 'Hemant_Yadav_Resume.pdf' -- never the internal track-named file,
-    which would reveal the resume is one of several targeted variants."""
-    track = "dev"
-    if draft.get("job_id"):
-        job = store.get_job(draft["job_id"])
-        track = (job or {}).get("role_category") or "dev"
-    rel = profiles.RESUME_FILES.get(track) or profiles.RESUME_FILES["dev"]
-    path = Path(config.ROOT) / rel
-    if not path.exists():
-        return None
+    """(pdf_bytes, display_name) for the resume matching this draft's job
+    track, rendered fresh from the Resume page (or its seed until something
+    is saved there). The phone number is always left off: it must never be
+    sent. The recipient sees a clean 'Hemant_Yadav_Resume.pdf' -- never a
+    track-named file, which would reveal the resume is one of several
+    targeted variants."""
+    track = (_job(draft) or {}).get("role_category") or "dev"
     display = f"{profiles.NAME.replace(' ', '_')}_Resume.pdf"
-    return str(path), display
+    data, _ = resume.load()
+    return resume.render_track_pdf(track, {**data, "phone": ""}), display
+
+
+def outgoing_problems(draft):
+    """Last check before Gmail: invented profile links or the phone number.
+    Re-run at send time because drafts can be edited by hand, and drafts
+    written before this check existed are still in the queue."""
+    known_urls, phone = drafter.outgoing_rules(_job(draft))
+    return guard.outgoing_problems(
+        f"{draft.get('subject') or ''}\n{draft.get('body') or ''}",
+        known_urls=known_urls, phone=phone)
 
 
 def send_single(draft_id):
@@ -76,6 +85,15 @@ def send_draft(draft_id):
     if draft["status"] != "approved":
         return False, f"draft is '{draft['status']}', must be approved first"
 
+    problems = outgoing_problems(draft)
+    if problems:
+        # Back to review with the reason on it -- fix the text, re-approve.
+        store.update_draft_if_status(draft_id, {
+            "status": "pending_review",
+            "error": ("[blocked before send] " + " | ".join(problems))[:500],
+        }, ["approved"])
+        return False, "blocked before send: " + "; ".join(problems)
+
     claimed = store.claim_draft_for_send(draft_id)
     if not claimed:
         current = store.get_draft(draft_id)
@@ -83,15 +101,21 @@ def send_draft(draft_id):
                        f"not available to send (already claimed or sent)")
     draft = claimed
 
-    res = (store.db().table("contacts").select("*")
-           .eq("id", draft["contact_id"]).limit(1).execute())
-    contact = (res.data or [None])[0]
+    try:
+        res = (store.db().table("contacts").select("*")
+               .eq("id", draft["contact_id"]).limit(1).execute())
+        contact = (res.data or [None])[0]
+        attachment = _resume_attachment(draft)
+    except Exception as e:
+        # Nothing was emailed -- release the claim so the draft isn't stuck
+        # in 'sending' forever (nothing ever moves it out of that state).
+        store.update_draft(draft_id, {"status": "approved"})
+        return False, f"couldn't prepare send: {e}"
     if not contact or not (contact.get("email") or "").strip():
         store.update_draft(draft_id, {"status": "failed",
                                       "error": "contact has no email"})
         return False, "contact has no email"
 
-    attachment = _resume_attachment(draft)
     try:
         message_id = gmail_client.send_email(
             to=contact["email"],

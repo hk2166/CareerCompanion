@@ -23,7 +23,7 @@ def fetch_jobs():
         resp = safe_get(API_URL, params={"limit": LIMIT})
         if resp.status_code != 200:
             return []
-        jobs = resp.json().get("jobs", [])
+        jobs = resp.json().get("jobs") or []
     except Exception:
         return []
 

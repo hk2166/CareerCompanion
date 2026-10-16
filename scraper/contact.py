@@ -1,6 +1,11 @@
 import re
 
-_EMAIL_RE = re.compile(r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+")
+# Domain must end in an alphabetic TLD, so a trailing sentence period isn't
+# swallowed ("jobs@acme.com.").
+_EMAIL_RE = re.compile(
+    r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*\.[a-zA-Z]{2,}\b")
+# Retina asset names ("logo@2x.png") look like addresses in HTML descriptions.
+_ASSET_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp")
 
 # Generic addresses that aren't a real HR/recruiter contact.
 _NOISE_PREFIXES = ("noreply", "no-reply", "donotreply", "support", "info", "help")
@@ -15,6 +20,8 @@ def extract_contact_email(description):
         return ""
     for match in _EMAIL_RE.findall(description):
         local_part = match.split("@")[0].lower()
+        if match.lower().endswith(_ASSET_SUFFIXES):
+            continue
         if not local_part.startswith(_NOISE_PREFIXES):
             return match
     return ""
