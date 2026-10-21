@@ -155,7 +155,11 @@
   <div class="card step">
     <span class="k">2 · Matched</span>
     <div class="n" id="n-matched">{{ c.matched }}</div><div class="l">founders / CXOs</div>
-    <div class="act"><a class="btn ghost" href="#connections">See list</a></div>
+    <div class="l"><span id="n-qualified">{{ c.qualified }}</span> qualify of <span id="n-checked">{{ c.checked }}</span> checked</div>
+    <div class="act"><form method="post" action="/linkedin/check">
+      <input type="hidden" name="limit" value="30"><input type="hidden" name="role" value="{{ role }}">
+      <button class="ghost" {% if busy or not session.connected %}disabled{% endif %}
+        title="Reads up to 30 profiles, slowly, for 1+ year of experience and a finished degree">Check profiles</button></form></div>
   </div>
   <div class="card step">
     <span class="k">3 · Emails</span>
@@ -178,10 +182,12 @@
   </div>
   <div class="card step">
     <span class="k">6 · Sent today</span>
-    <div class="n"><span id="n-sent_today">{{ c.sent_today }}</span><span class="muted" style="font-size:18px"> / {{ settings.daily_cap }}</span></div>
-    <div class="l"><span id="n-sent">{{ c.sent }}</span> sent all time</div>
+    <div class="n"><span id="n-sent_today">{{ c.sent_today }}</span><span class="muted" style="font-size:18px"> / {{ lim.day_cap }}</span></div>
+    <div class="l">{{ lim.week }} / {{ lim.weekly_cap }} this week{% if lim.warming_up %} · warming up{% endif %}</div>
+    <div class="l">{% if lim.open %}<span style="color:var(--ok)">Sending hours</span>{% else %}Closed until {{ lim.window }}{% endif %}</div>
     <div class="act"><form method="post" action="/linkedin/send">
-      <button {% if busy or not session.connected or not c.approved or c.sent_today >= settings.daily_cap %}disabled{% endif %}>Start sending</button></form></div>
+      <button {% if busy or not session.connected or not c.approved or not lim.left %}disabled{% endif %}
+        {% if lim.reason %}title="Not now: {{ lim.reason }}"{% endif %}>Start sending</button></form></div>
   </div>
 </section>
 
@@ -239,7 +245,7 @@
     {% if i.guard_note %}<div class="banner warn">{{ i.guard_note }}</div>{% endif %}
     {% if i.error %}<div class="banner bad">{{ i.error }}</div>{% endif %}
     {% if i.thread_before %}
-    <details class="earlier" {% if i.existing %}open{% endif %}>
+    <details class="earlier" {% if i.override == 'existing_chat' %}open{% endif %}>
       <summary>Earlier in this chat</summary>
       <div class="thread">{{ i.thread_before }}</div>
     </details>
@@ -269,11 +275,11 @@
     <footer>
       <span>{% if i.sent_at %}Sent {{ i.sent_at[:16].replace('T', ' ') }}{% elif i.approved_at %}Approved {{ i.approved_at[:16].replace('T', ' ') }}{% else %}Drafted {{ i.drafted_at[:16].replace('T', ' ') }}{% endif %}</span>
       <span class="row" style="gap:6px">
-      {% if i.existing %}
+      {% if i.override %}
       <form method="post" action="/linkedin/messages/approve">
         <input type="hidden" name="url" value="{{ i.profile_url }}">
         <input type="hidden" name="message" value="{{ i.message }}">
-        <input type="hidden" name="allow_existing" value="1"><input type="hidden" name="back" value="failed">
+        <input type="hidden" name="override" value="{{ i.override }}"><input type="hidden" name="back" value="{{ tab }}">
         <button>Send anyway</button></form>
       {% endif %}
       {% if tab in ('approved', 'failed', 'skipped') %}
@@ -300,17 +306,35 @@
 <div class="panel safety">
   <form method="post" action="/linkedin/settings">
     <label>Per day<input type="number" name="daily_cap" min="1" max="40" value="{{ settings.daily_cap }}"></label>
+    <label>Per week<input type="number" name="weekly_cap" min="1" max="200" value="{{ settings.weekly_cap }}"></label>
     <label>Min gap (s)<input type="number" name="gap_min" min="30" max="1800" value="{{ settings.gap_min }}"></label>
     <label>Max gap (s)<input type="number" name="gap_max" min="30" max="3600" value="{{ settings.gap_max }}"></label>
+    <label>From (hour)<input type="number" name="hours_start" min="0" max="23" value="{{ settings.hours_start }}"></label>
+    <label>Until (hour)<input type="number" name="hours_end" min="1" max="24" value="{{ settings.hours_end }}"></label>
+    <label class="check"><input type="checkbox" name="weekdays_only" {% if settings.weekdays_only %}checked{% endif %}>
+      Weekdays only</label>
+    <label class="check"><input type="checkbox" name="warmup" {% if settings.warmup %}checked{% endif %}>
+      Warm up: 5 a day at first, 2 more for each day you've sent, up to the daily cap</label>
+    <label class="check"><input type="checkbox" name="require_experience" {% if settings.require_experience %}checked{% endif %}>
+      Only people with a finished degree and real work experience</label>
+    <label>Min experience (months)<input type="number" name="min_exp_months" min="0" max="120" value="{{ settings.min_exp_months }}"></label>
+    <label>Profile checks / day<input type="number" name="check_cap" min="1" max="100" value="{{ settings.check_cap }}"></label>
     <label class="check"><input type="checkbox" name="review_first" {% if settings.review_first %}checked{% endif %}>
       Review every message before it's sent <span class="muted">(recommended)</span></label>
     <button class="ghost">Save</button>
   </form>
   <ul class="facts">
-    <li><strong>Only what you approve is sent</strong>, oldest first, one at a time, never past the daily cap.</li>
+    <li><strong>Right now:</strong> {% if lim.left %}clear to send {{ lim.left }} more today.{% else %}not sending, {{ lim.reason or 'nothing approved' }}.{% endif %}</li>
+    <li><strong>Only what you approve is sent</strong>, oldest first, one at a time, and only during sending hours
+      ({{ lim.window }}). Today's cap is {{ lim.day_cap }}{% if lim.warming_up %} while warming up{% endif %};
+      the rolling 7-day cap is {{ lim.weekly_cap }}.</li>
     <li>Each send opens the profile, reads for a few seconds, clicks Message, then types the DM as separate short chat
       messages, greeting first, a few seconds apart, at a human pace. Gaps between people are random, sometimes with a
       scroll through the feed.</li>
+    <li><strong>Who qualifies:</strong> {% if settings.require_experience %}only people whose profile shows a finished
+      bachelor's (or higher) degree and at least {{ settings.min_exp_months }} months of non-internship work.
+      Unclear dates count as little as possible. Anyone who doesn't qualify is skipped at send time too, with the
+      reason and a Send anyway button.{% else %}everyone matched (the experience and degree filter is off).{% endif %}</li>
     <li>Every part sent is saved with its time under <strong>Sent</strong>. If you already have a chat with someone,
       nothing is sent until you read it and press Send anyway.</li>
     <li>Sending stops on any LinkedIn checkpoint, restriction or limit page, and after 3 failures in a row.
@@ -325,12 +349,13 @@
   <div>
     <strong>Start outreach to {{ ('"' ~ role ~ '"') if role else 'everyone matched' }}</strong>
     <div class="muted small">{{ not_contacted }} not contacted yet · drafts enough for today's
-      {{ [settings.daily_cap - c.sent_today, 0] | max }} remaining slots, founders first, one per company,
+      {{ lim.left_today }} remaining slots, founders first, one per company,
+      {% if settings.require_experience %}only people with {{ settings.min_exp_months }}+ months of experience and a finished degree (checking profiles first if needed),{% endif %}
       {% if settings.review_first %}then waits for your review{% else %}then sends the unflagged ones{% endif %}.</div>
   </div>
   <form method="post" action="/linkedin/outreach" style="margin:0">
     <input type="hidden" name="role" value="{{ role }}">
-    <button {% if busy or not session.connected or not not_contacted or c.sent_today >= settings.daily_cap %}disabled{% endif %}>Start outreach</button>
+    <button {% if busy or not session.connected or not not_contacted or not lim.left_today %}disabled{% endif %}>Start outreach</button>
   </form>
 </div>
 {% if by_role %}
@@ -345,12 +370,15 @@
 <div class="panel scroll-x">
   {% if shown %}
   <table>
-    <tr><th>Name</th><th>Headline</th><th>Company</th><th>Email</th><th>Match</th></tr>
+    <tr><th>Name</th><th>Headline</th><th>Company</th><th>1+ yr &amp; degree</th><th>Email</th><th>Match</th></tr>
     {% for r in shown %}
     <tr>
       <td><a href="{{ r.profile_url }}" target="_blank" rel="noopener">{{ r.name }}</a></td>
       <td class="headline">{{ r.headline }}</td>
       <td>{{ r.company_guess }}</td>
+      <td class="small">{% if r.eligible == 'yes' %}<span class="tag ok">yes</span> <span class="muted">{{ r.eligibility_note }}</span>
+        {% elif r.eligible == 'no' %}<span class="tag bad">no</span> <span class="muted">{{ r.eligibility_note }}</span>
+        {% else %}<span class="muted">not checked</span>{% endif %}</td>
       <td style="white-space:nowrap">{% if r.email %}{{ r.email }}{% elif r.email_status %}<span class="muted">none found</span>{% else %}<span class="muted">·</span>{% endif %}</td>
       <td><span class="tag">{{ r.role_match }}</span></td>
     </tr>
@@ -371,7 +399,7 @@
   const screen = $('screen'), frame = $('frame'), cursor = $('cursor');
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const names = {connect: 'connecting', scrape: 'scraping', emails: 'finding emails',
-                 drafts: 'drafting', send: 'sending', outreach: 'outreach'};
+                 drafts: 'drafting', send: 'sending', outreach: 'outreach', check: 'checking profiles'};
   let seq = -1, loading = false, clicks = null, dirty = false;
   let wasRunning = {{ 'true' if li_state.running else 'false' }};
   const s = {x: 0, y: 0, vx: 0, vy: 0, tx: 0, ty: 0};
@@ -452,7 +480,7 @@
   async function counts() {
     try {
       const d = await (await fetch('/linkedin/status', {cache: 'no-store'})).json();
-      for (const k of ['total', 'matched', 'emails', 'email_checked', 'drafted', 'approved', 'sent_today', 'sent']) {
+      for (const k of ['total', 'matched', 'qualified', 'checked', 'emails', 'email_checked', 'drafted', 'approved', 'sent_today', 'sent']) {
         const el = $('n-' + k); if (el && el.textContent != d[k]) el.textContent = d[k];
       }
     } catch (e) {}

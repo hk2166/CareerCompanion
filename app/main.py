@@ -421,8 +421,10 @@ def _li_counts(rows, queue):
     return {
         "total": len(rows), "matched": len(matched),
         "emails": sum(1 for r in matched if r.get("email")),
+        "checked": sum(1 for r in matched if r.get("checked_at")),
+        "qualified": sum(1 for r in matched if r.get("eligible") == "yes"),
         "email_checked": sum(1 for r in matched if r.get("email_status")),
-        "drafted": len(queue), "sent_today": outreach.sent_today(queue),
+        "drafted": len(queue), "sent_today": outreach.limits(queue)["sent_today"],
         **{s: by_status[s] for s in _LI_TABS},
     }
 
@@ -441,7 +443,7 @@ def linkedin_page(request: Request, role: str = "", tab: str = "draft"):
     tab = tab if tab in _LI_TABS else "draft"
     items = [{**i, "email": by_url.get(i["profile_url"], {}).get("email", ""),
               "parts": outreach.parts(i["message"]),
-              "existing": (i.get("error") or "").startswith("You already have a conversation")}
+              "override": i.get("blocked_by", "")}
              for i in queue.values() if i["status"] == tab]
     items.sort(key=lambda i: i.get("sent_at") or i.get("approved_at") or i["drafted_at"],
                reverse=tab in ("sent", "failed"))
@@ -458,6 +460,7 @@ def linkedin_page(request: Request, role: str = "", tab: str = "draft"):
         "session": lb.session_status(),
         "li_state": _li_state,
         "settings": outreach.load_settings(),
+        "lim": outreach.limits(queue),
         # Scraping and sending drive a visible browser on this machine; Render has neither.
         "ready": importlib.util.find_spec("playwright") is not None,
     })
@@ -480,6 +483,13 @@ def linkedin_scrape(request: Request):
 def linkedin_emails(request: Request, limit: int = Form(0)):
     _start_linkedin("emails", lambda log: outreach.find_emails(
         limit=limit or None, log=log, stop=_li_stop))
+    return RedirectResponse("/linkedin", status_code=303)
+
+
+@app.post("/linkedin/check")
+def linkedin_check(request: Request, limit: int = Form(30), role: str = Form("")):
+    _start_linkedin("check", lambda log: asyncio.run(outreach.check_profiles(
+        limit=max(1, min(limit, 100)), role=role or None, log=log, stop=_li_stop)))
     return RedirectResponse("/linkedin", status_code=303)
 
 
@@ -512,9 +522,9 @@ def linkedin_stop(request: Request):
 
 @app.post("/linkedin/messages/approve")
 def linkedin_approve(request: Request, url: str = Form(...), message: str = Form(...),
-                     allow_existing: str = Form(""), back: str = Form("draft")):
+                     override: str = Form(""), back: str = Form("draft")):
     if message.strip():
-        outreach.approve(url, message, allow_existing=allow_existing == "1")
+        outreach.approve(url, message, override=override)
     return _li_back(back)
 
 
@@ -533,10 +543,19 @@ def linkedin_set_status(request: Request, url: str = Form(...), to: str = Form(.
 
 
 @app.post("/linkedin/settings")
-def linkedin_settings(request: Request, daily_cap: int = Form(...),
+def linkedin_settings(request: Request, daily_cap: int = Form(...), weekly_cap: int = Form(...),
                       gap_min: int = Form(...), gap_max: int = Form(...),
-                      review_first: str = Form("")):
-    outreach.save_settings(daily_cap, gap_min, gap_max, review_first=review_first == "on")
+                      hours_start: int = Form(...), hours_end: int = Form(...),
+                      weekdays_only: str = Form(""), warmup: str = Form(""),
+                      review_first: str = Form(""), require_experience: str = Form(""),
+                      min_exp_months: int = Form(12), check_cap: int = Form(40)):
+    # Unchecked boxes are absent from the form, so absent means off.
+    outreach.save_settings(daily_cap=daily_cap, weekly_cap=weekly_cap, gap_min=gap_min,
+                           gap_max=gap_max, hours_start=hours_start, hours_end=hours_end,
+                           weekdays_only=weekdays_only == "on", warmup=warmup == "on",
+                           review_first=review_first == "on",
+                           require_experience=require_experience == "on",
+                           min_exp_months=min_exp_months, check_cap=check_cap)
     return RedirectResponse("/linkedin#safety", status_code=303)
 
 

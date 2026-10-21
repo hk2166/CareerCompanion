@@ -6,10 +6,11 @@ import random
 import re
 
 from scraper import linkedin_browser as lb
+from scraper import linkedin_profile as lp
 
 EXISTING_CHAT = "existing-chat"
+UNQUALIFIED = "unqualified"
 
-_MESSAGE = re.compile(r"^message\b", re.I)
 _TEXTBOX = re.compile(r"write a message", re.I)
 _SEND = re.compile(r"^send$", re.I)
 _CLOSE = re.compile(r"^close your (?:conversation|draft)", re.I)
@@ -48,30 +49,53 @@ def split_parts(message):
     return [p.strip() for p in re.split(r"\n\s*\n", message or "") if p.strip()]
 
 
-async def send_one(page, human, item, on_part):
-    """Returns (problem, earlier_thread): problem is '' when every part went out,
-    EXISTING_CHAT when there's already a conversation, else why it stopped.
-    on_part(index, text) is called the moment each part is sent; parts already
-    sent (item['parts_sent']) are skipped, so nothing goes out twice.
+async def open_profile(page, human, item):
+    """Open the person's profile and check it's really theirs: '' or the problem.
     Raises lb.Blocked if LinkedIn pushes back."""
     name = item["name"]
-    first = (name.split() or [""])[0].lower()
-
     lb.status(f"Opening {name}'s profile")
     await page.goto(item["profile_url"], wait_until="domcontentloaded", timeout=60000)
     await human.pause(2.5, 6.0)
     if why := await lb.blocked(page):
         raise lb.Blocked(why)
-
-    heading = _norm(await page.locator("main h1").first.inner_text(timeout=20000))
-    if first not in heading.lower():
-        return f"the profile shows '{heading}', not {name}", ""
+    # The page title is "Simon Shu | LinkedIn"; the profile has no <h1> any more.
+    title = ""
+    for _ in range(40):
+        title = await page.title()
+        if "|" in title:
+            break
+        await asyncio.sleep(0.5)
+    if (name.split() or [""])[0].lower() not in title.lower():
+        return f"the profile page is titled '{title}', not {name}"
     lb.status(f"Reading {name}'s profile")
-    await human.glance()
+    return ""
 
+
+async def send_one(page, human, item, on_part, qualifies=None):
+    """Returns (problem, detail): problem is '' when every part went out,
+    EXISTING_CHAT when there's already a conversation (detail: that chat),
+    UNQUALIFIED when qualifies(experience_text, education_text) says no
+    (detail: why), else why it stopped (detail: any earlier chat).
+    on_part(index, text) is called the moment each part is sent; parts already
+    sent (item['parts_sent']) are skipped, so nothing goes out twice.
+    Raises lb.Blocked if LinkedIn pushes back."""
+    name = item["name"]
+    first = (name.split() or [""])[0].lower()
+    if problem := await open_profile(page, human, item):
+        return problem, ""
+    if qualifies:
+        ok, note = qualifies(*await lp.read_sections(page, human))
+        if not ok:
+            return UNQUALIFIED, note
+    else:
+        await human.glance()
+
+    # Exactly "Message" (or "Message <this person>"): the sidebars carry links
+    # like "Message Chanel Jones" for other people.
+    own = re.compile(rf"^message(?:\s+{re.escape(name)})?\s*$", re.I)
     main = page.locator("main")
-    button = (main.get_by_role("button", name=_MESSAGE)
-              .or_(main.get_by_role("link", name=_MESSAGE))).filter(visible=True)
+    button = (main.get_by_role("link", name=own)
+              .or_(main.get_by_role("button", name=own))).filter(visible=True)
     if not await button.count():
         return "no Message button (not a 1st-degree connection, or messaging is off)", ""
     await human.click(button.first)

@@ -7,25 +7,33 @@ import random
 import re
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from pydantic import BaseModel, Field
 
 from app import drafter, enrich, guard, llm, memory, profiles, resume, store
 from scraper import linkedin_browser as lb
 from scraper import linkedin_messenger as messenger
+from scraper import linkedin_profile as lp
 from scraper import linkedin_scraper as li
 from scraper.filter import role_category
 
 QUEUE_FILE = lb.DATA_DIR / "linkedin_messages.json"
 SETTINGS_FILE = lb.DATA_DIR / "linkedin_outreach.json"
-DEFAULTS = {"daily_cap": 15, "gap_min": 90, "gap_max": 240, "review_first": True}
-LIMITS = {"daily_cap": (1, 40), "gap_min": (30, 1800), "gap_max": (30, 3600)}
+DEFAULTS = {"daily_cap": 15, "weekly_cap": 50, "gap_min": 90, "gap_max": 240,
+            "hours_start": 10, "hours_end": 19, "weekdays_only": True, "warmup": True,
+            "review_first": True, "require_experience": True, "min_exp_months": 12,
+            "check_cap": 40}
+LIMITS = {"daily_cap": (1, 40), "weekly_cap": (1, 200), "gap_min": (30, 1800),
+          "gap_max": (30, 3600), "hours_start": (0, 23), "hours_end": (1, 24),
+          "min_exp_months": (0, 120), "check_cap": (1, 100)}
+WARMUP_START, WARMUP_STEP = 5, 2  # 5 a day at first, +2 for each earlier day you sent
 ROLE_ORDER = {r: i for i, r in enumerate(li.DEFAULT_ROLES)}  # founders first
 MAX_DM_WORDS = 55
 GREETINGS = ["Hi {first}", "Hey {first}", "Hi {first}!"]
 EXISTING_CHAT = ("You already have a conversation with {name}, so nothing was sent. "
                  "Read it below; press Send anyway if you still want to.")
+UNQUALIFIED = "Not sent: {note}. Press Send anyway if you still want to message them."
 
 _lock = threading.Lock()
 
@@ -73,10 +81,14 @@ def _record_part(url, index, text):
         _write_queue(queue)
 
 
-def approve(url, message, allow_existing=False):
-    fields = dict(message=message.strip(), status="approved", approved_at=_now(), error="")
-    if allow_existing:
+def approve(url, message, override=""):
+    """override: 'existing_chat' or 'unqualified' when you chose Send anyway."""
+    fields = dict(message=message.strip(), status="approved", approved_at=_now(),
+                  error="", blocked_by="")
+    if override == "existing_chat":
         fields["allow_existing"] = True
+    elif override == "unqualified":
+        fields["allow_unqualified"] = True
     update(url, **fields)
 
 
@@ -93,12 +105,6 @@ def approve_clean_drafts(role=None):
     return n
 
 
-def sent_today(queue=None):
-    today = datetime.now().date().isoformat()
-    return sum(1 for i in (queue or load_queue()).values()
-               if i["status"] == "sent" and (i["sent_at"] or "").startswith(today))
-
-
 def next_approved():
     approved = [i for i in load_queue().values() if i["status"] == "approved"]
     return min(approved, key=lambda i: i["approved_at"] or "", default=None)
@@ -109,14 +115,57 @@ def load_settings():
     return {**DEFAULTS, **saved}
 
 
-def save_settings(daily_cap, gap_min, gap_max, review_first=True):
-    clamp = {k: max(lo, min(hi, int(v))) for (k, (lo, hi)), v in
-             zip(LIMITS.items(), (daily_cap, gap_min, gap_max))}
-    clamp["gap_max"] = max(clamp["gap_max"], clamp["gap_min"])
-    clamp["review_first"] = bool(review_first)
+def save_settings(**values):
+    """Numbers are clamped to LIMITS, the rest are on/off switches; anything
+    not given keeps its current value."""
+    cfg = load_settings()
+    for key, value in values.items():
+        if key in LIMITS:
+            lo, hi = LIMITS[key]
+            cfg[key] = max(lo, min(hi, int(value)))
+        elif key in DEFAULTS:
+            cfg[key] = bool(value)
+    cfg["gap_max"] = max(cfg["gap_max"], cfg["gap_min"])
+    cfg["hours_end"] = max(cfg["hours_end"], cfg["hours_start"] + 1)
     lb.DATA_DIR.mkdir(exist_ok=True)
-    SETTINGS_FILE.write_text(json.dumps(clamp))
-    return clamp
+    SETTINGS_FILE.write_text(json.dumps(cfg))
+    return cfg
+
+
+def limits(queue=None, now=None):
+    """How many people may be messaged right now, and why not when it's none.
+    Three brakes on top of the daily cap: a sending window (working hours,
+    weekdays), a rolling 7-day cap, and a warm-up that starts low and grows by
+    WARMUP_STEP for each earlier day something was sent."""
+    cfg = load_settings()
+    queue = load_queue() if queue is None else queue
+    now = now or datetime.now()
+    sent = [datetime.fromisoformat(i["sent_at"]) for i in queue.values()
+            if i["status"] == "sent" and i.get("sent_at")]
+    today = sum(d.date() == now.date() for d in sent)
+    week = sum(d > now - timedelta(days=7) for d in sent)
+    earlier_days = len({d.date() for d in sent if d.date() < now.date()})
+    day_cap = cfg["daily_cap"]
+    if cfg["warmup"]:
+        day_cap = min(day_cap, WARMUP_START + WARMUP_STEP * earlier_days)
+    days = "Mon-Fri" if cfg["weekdays_only"] else "every day"
+    window = f"{days} {cfg['hours_start']:02d}:00-{cfg['hours_end']:02d}:00"
+    is_open = (cfg["hours_start"] <= now.hour < cfg["hours_end"]
+               and not (cfg["weekdays_only"] and now.weekday() >= 5))
+    left_today = max(0, min(day_cap - today, cfg["weekly_cap"] - week))
+    if week >= cfg["weekly_cap"]:
+        reason = f"the weekly cap of {cfg['weekly_cap']} is reached (last 7 days)"
+    elif today >= day_cap:
+        reason = (f"today's cap of {day_cap} is reached"
+                  + (" (warming up)" if day_cap < cfg["daily_cap"] else ""))
+    elif not is_open:
+        reason = f"it's outside sending hours ({window})"
+    else:
+        reason = ""
+    return {"day_cap": day_cap, "sent_today": today, "week": week,
+            "weekly_cap": cfg["weekly_cap"], "left_today": left_today,
+            "left": left_today if is_open else 0, "open": is_open, "window": window,
+            "warming_up": day_cap < cfg["daily_cap"], "reason": reason}
 
 
 # ── Emails (enrich.so) ─────────────────────────────────────────────────────
@@ -324,16 +373,79 @@ def _company_key(name):
     return re.sub(r"[^a-z0-9]", "", (name or "").lower())
 
 
+def _qualified(row, cfg):
+    return not cfg["require_experience"] or row.get("eligible") == "yes"
+
+
+def record_check(url, result):
+    li.update_rows({url: {"eligible": "yes" if result["ok"] else "no",
+                          "eligibility_note": result["note"],
+                          "exp_months": str(result["exp_months"]), "degree": result["degree"],
+                          "checked_at": _now()}})
+
+
+def checked_today():
+    today = datetime.now().date().isoformat()
+    return sum(1 for r in li.load_rows() if (r.get("checked_at") or "").startswith(today))
+
+
+async def check_profiles(*, limit=30, role=None, log=print, stop, headless=False):
+    """Visit matched profiles one by one, slowly, and record whether each person
+    has a finished degree and enough real experience. Skips anyone the headline
+    already shows is a student, and never goes past the daily check cap."""
+    cfg = load_settings()
+    done = {u for u, i in load_queue().items() if i["status"] in ("sent", "skipped")}
+    rows = [r for r in li.load_rows() if r["role_match"] and not r.get("checked_at")
+            and r.get("eligible") != "no" and r["profile_url"] not in done
+            and (not role or r["role_match"] == role)]
+    rows.sort(key=lambda r: ROLE_ORDER.get(r["role_match"], 99))
+    rows = rows[:max(0, min(limit, cfg["check_cap"] - checked_today()))]
+    if not rows:
+        log("No profiles to check (all checked, ruled out by headline, or today's check cap is used).")
+        return
+    if not (lim := limits())["open"]:
+        log(f"Not checking now: {lim['reason']}.")
+        return
+    log(f"Checking {len(rows)} profiles for 1+ year of experience and a finished degree...")
+    passed = 0
+    async with lb.session(headless=headless, log=log) as (page, human):
+        try:
+            for i, row in enumerate(rows, 1):
+                if stop.is_set():
+                    log("Stopped by you.")
+                    return
+                if problem := await messenger.open_profile(page, human, row):
+                    log(f"  [{i}/{len(rows)}] {row['name']}: {problem}")
+                else:
+                    result = lp.assess(*await lp.read_sections(page, human),
+                                       min_months=cfg["min_exp_months"])
+                    record_check(row["profile_url"], result)
+                    passed += result["ok"]
+                    log(f"  [{i}/{len(rows)}] {row['name']}: "
+                        + ("qualifies, " if result["ok"] else "no, ") + result["note"])
+                if i < len(rows):
+                    lb.status("Waiting before the next profile")
+                    await lb.wait(random.uniform(20, 60), stop)
+        except lb.Stopped:
+            log("Stopped by you.")
+            return
+        except lb.Blocked as e:
+            raise RuntimeError(f"LinkedIn pushed back ({e}). Checking stopped; check the browser.")
+    log(f"Done: {passed} of {len(rows)} qualify.")
+
+
 def draft_messages(*, limit=20, role=None, log=print, stop=None):
     """Founders first, and only one person per company: two co-founders comparing
     the same pitch is worse than one good message. Never anyone at the
-    candidate's own employers."""
+    candidate's own employers, and (by default) only people whose profile shows
+    a finished degree and at least a year of experience."""
+    cfg = load_settings()
     queue = load_queue()
     taken = {_company_key(i["company"]) for i in queue.values()
              if i["status"] != "skipped" and i["company"]}
     taken |= {_company_key(e) for e in profiles.ALL_EMPLOYERS}
     candidates = [r for r in li.load_rows() if r["role_match"] and r["profile_url"] not in queue
-                  and (not role or r["role_match"] == role)]
+                  and (not role or r["role_match"] == role) and _qualified(r, cfg)]
     candidates.sort(key=lambda r: ROLE_ORDER.get(r["role_match"], 99))
     todo = []
     for r in candidates:
@@ -346,6 +458,9 @@ def draft_messages(*, limit=20, role=None, log=print, stop=None):
             break
     recent = [i["message"] for i in sorted(queue.values(), key=lambda i: i["drafted_at"])][-6:]
     settings = store.get_settings()
+    if not todo and cfg["require_experience"]:
+        log("Nobody checked qualifies yet. Run Check profiles first.")
+        return
     log(f"Drafting {len(todo)} messages with {llm.active_model()}...")
     for i, row in enumerate(todo, 1):
         if stop and stop.is_set():
@@ -381,6 +496,12 @@ async def send_approved(*, log=print, stop, headless=False):
     daily cap. Stops on any LinkedIn pushback."""
     cfg = load_settings()
     failures = 0
+    if not next_approved():
+        log("No approved messages to send.")
+        return
+    if not (lim := limits())["left"]:
+        log(f"Not sending now: {lim['reason']}.")
+        return
     async with lb.session(headless=headless, log=log) as (page, human):
         try:
             while not stop.is_set():
@@ -388,23 +509,40 @@ async def send_approved(*, log=print, stop, headless=False):
                 if not item:
                     log("No approved messages left.")
                     return
-                if sent_today() >= cfg["daily_cap"]:
-                    log(f"Daily cap of {cfg['daily_cap']} reached. The rest wait for tomorrow.")
+                if not (lim := limits())["left"]:
+                    log(f"Stopping: {lim['reason']}. The rest wait.")
                     return
                 url = item["profile_url"]
                 log(f"Messaging {item['name']} ({len(parts(item['message']))} parts)...")
                 thread = ""
+                qualifies = None
+                if cfg["require_experience"] and not item.get("allow_unqualified"):
+                    def qualifies(exp, edu, url=url):
+                        result = lp.assess(exp, edu, min_months=cfg["min_exp_months"])
+                        record_check(url, result)
+                        return result["ok"], result["note"]
                 try:
                     err, thread = await messenger.send_one(
-                        page, human, item, lambda i, text, url=url: _record_part(url, i, text))
+                        page, human, item, lambda i, text, url=url: _record_part(url, i, text),
+                        qualifies)
                 except lb.Blocked:
                     raise
                 except Exception as e:
                     err = (str(e).splitlines() or [type(e).__name__])[0]
+                gap = (cfg["gap_min"], cfg["gap_max"])
+                if err == messenger.UNQUALIFIED:  # here `thread` is the reason
+                    update(url, status="skipped", blocked_by="unqualified",
+                           error=UNQUALIFIED.format(note=thread))
+                    log(f"  skipped: {thread}")
+                    gap = (20, 60)  # only a profile was viewed; no need for the long gap
+                    if next_approved() and limits()["left"]:
+                        await messenger.idle(page, human, random.uniform(*gap), stop)
+                    continue
                 if thread:
                     update(url, thread_before=thread)
                 if err == messenger.EXISTING_CHAT:
-                    update(url, status="failed", error=EXISTING_CHAT.format(name=item["name"]))
+                    update(url, status="failed", blocked_by="existing_chat",
+                           error=EXISTING_CHAT.format(name=item["name"]))
                     log("  skipped: you already have a conversation with them")
                 elif err:
                     done = load_queue()[url].get("parts_sent", 0)
@@ -417,12 +555,14 @@ async def send_approved(*, log=print, stop, headless=False):
                 else:
                     update(url, status="sent", sent_at=_now(), error="")
                     failures = 0
-                    log(f"  sent ({sent_today()}/{cfg['daily_cap']} today)")
+                    lim = limits()
+                    log(f"  sent ({lim['sent_today']}/{lim['day_cap']} today, "
+                        f"{lim['week']}/{lim['weekly_cap']} this week)")
                     await messenger.close_chat(page, human)
-                if next_approved() and sent_today() < cfg["daily_cap"]:
-                    gap = random.uniform(cfg["gap_min"], cfg["gap_max"])
-                    log(f"  next person in {gap:.0f}s")
-                    await messenger.idle(page, human, gap, stop)
+                if next_approved() and limits()["left"]:
+                    wait = random.uniform(*gap)
+                    log(f"  next person in {wait:.0f}s")
+                    await messenger.idle(page, human, wait, stop)
             log("Stopped.")
         except lb.Stopped:
             log("Stopped by you.")
@@ -434,13 +574,23 @@ def start_outreach(*, role=None, log=print, stop):
     """One button for the filtered list: draft enough for today's remaining cap,
     then either stop for review or approve the unflagged ones and send."""
     cfg = load_settings()
-    left = cfg["daily_cap"] - sent_today()
+    lim = limits()
+    left = lim["left_today"]
     who = f"'{role}' connections" if role else "all matched connections"
     if left <= 0:
-        log(f"Today's cap of {cfg['daily_cap']} is used up. Start again tomorrow.")
+        log(f"Nothing more today: {lim['reason']}.")
         return
     pending = sum(1 for i in load_queue().values()
                   if i["status"] in ("draft", "approved") and (not role or i["role"] == role))
+    if left > pending and cfg["require_experience"]:
+        ready = sum(1 for r in li.load_rows() if r["role_match"] and _qualified(r, cfg)
+                    and r["profile_url"] not in load_queue() and (not role or r["role_match"] == role))
+        if ready < left - pending:
+            log(f"Only {ready} checked people qualify; checking more profiles first.")
+            asyncio.run(check_profiles(limit=(left - pending - ready) * 3, role=role,
+                                       log=log, stop=stop))
+    if stop.is_set():
+        return
     if left > pending:
         log(f"Outreach to {who}: drafting {left - pending} so today's {left} slots are covered.")
         draft_messages(limit=left - pending, role=role, log=log, stop=stop)

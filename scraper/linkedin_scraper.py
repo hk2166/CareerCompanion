@@ -4,6 +4,7 @@ import csv
 import re
 
 from scraper import linkedin_browser as lb
+from scraper import linkedin_profile as lp
 
 OUT_DIR = lb.DATA_DIR
 OUT_CSV = OUT_DIR / "linkedin_connections.csv"
@@ -11,7 +12,8 @@ CONNECTIONS_URL = "https://www.linkedin.com/mynetwork/invite-connect/connections
 
 SCRAPED = ("name", "headline", "connected", "profile_url")
 FIELDS = ["name", "headline", "company_guess", "role_match", "email", "email_source",
-          "email_status", "connected", "profile_url"]
+          "email_status", "eligible", "eligibility_note", "exp_months", "degree", "checked_at",
+          "connected", "profile_url"]
 DEFAULT_ROLES = ["co-founder", "cofounder", "founder", "ceo", "cto", "cfo", "coo",
                  "chief", "head of", "building"]
 # Plain "building" catches "Building Skills in Web Dev"; founders write
@@ -106,6 +108,9 @@ def score(rows, roles):
     for r in rows:
         r["company_guess"] = guess_company(r["headline"])
         r["role_match"] = role_match(r["headline"], roles)
+        if not r.get("checked_at"):  # a profile check beats a guess from the headline
+            hint = lp.student_hint(r["headline"])
+            r["eligible"], r["eligibility_note"] = ("no", hint) if hint else ("", "")
     return rows
 
 

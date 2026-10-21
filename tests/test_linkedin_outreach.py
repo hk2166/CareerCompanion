@@ -4,6 +4,7 @@ part-by-part sending with history, one-button outreach, live view."""
 import asyncio
 import threading
 import time
+from datetime import datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -23,6 +24,9 @@ def tmp_out(tmp_path, monkeypatch):
     monkeypatch.setattr(lb, "SESSION_FILE", tmp_path / "linkedin_session.json")
     monkeypatch.setattr(outreach, "QUEUE_FILE", tmp_path / "linkedin_messages.json")
     monkeypatch.setattr(outreach, "SETTINGS_FILE", tmp_path / "linkedin_outreach.json")
+    # Tests run at any hour: an always-open window, no warm-up, unless a test says otherwise.
+    outreach.save_settings(hours_start=0, hours_end=24, weekdays_only=False, warmup=False,
+                           require_experience=False)
     return tmp_path
 
 
@@ -181,16 +185,65 @@ def test_approve_all_skips_flagged_drafts(tmp_out):
 
 
 def test_settings_are_clamped(tmp_out):
-    assert outreach.save_settings(500, 5, 1, review_first=False) == \
-        {"daily_cap": 40, "gap_min": 30, "gap_max": 30, "review_first": False}
+    cfg = outreach.save_settings(daily_cap=500, weekly_cap=0, gap_min=5, gap_max=1,
+                                 hours_start=18, hours_end=9, review_first=False)
+    assert {k: cfg[k] for k in ("daily_cap", "weekly_cap", "gap_min", "gap_max",
+                                "hours_start", "hours_end", "review_first")} == \
+        {"daily_cap": 40, "weekly_cap": 1, "gap_min": 30, "gap_max": 30,
+         "hours_start": 18, "hours_end": 19, "review_first": False}
+
+
+def _sent_on(*days):
+    outreach._write_queue({_url(f"p{n}"): {"status": "sent", "sent_at": d}
+                           for n, d in enumerate(days)})
+
+
+def test_warmup_starts_at_5_and_grows_2_per_sending_day(tmp_out):
+    outreach.save_settings(daily_cap=15, weekly_cap=200, warmup=True)
+    now = datetime(2026, 10, 21, 12, 0)
+    assert outreach.limits(now=now)["day_cap"] == 5
+    _sent_on("2026-10-19T11:00:00", "2026-10-20T11:00:00", "2026-10-20T12:00:00")
+    lim = outreach.limits(now=now)
+    assert (lim["day_cap"], lim["warming_up"]) == (9, True)  # two earlier sending days
+    outreach.save_settings(warmup=False)
+    assert outreach.limits(now=now)["day_cap"] == 15
+
+
+def test_weekly_cap_counts_the_last_7_days(tmp_out):
+    outreach.save_settings(daily_cap=15, weekly_cap=3)
+    _sent_on("2026-10-13T11:00:00", "2026-10-16T11:00:00", "2026-10-19T11:00:00",
+             "2026-10-20T11:00:00")
+    lim = outreach.limits(now=datetime(2026, 10, 21, 12, 0))
+    assert (lim["week"], lim["left"]) == (3, 0) and "weekly cap" in lim["reason"]
+    assert outreach.limits(now=datetime(2026, 10, 23, 12, 0))["left"] == 1
+
+
+def test_sending_hours_and_weekdays(tmp_out):
+    outreach.save_settings(hours_start=10, hours_end=19, weekdays_only=True)
+    wed, sat = datetime(2026, 10, 21, 12, 0), datetime(2026, 10, 24, 12, 0)
+    assert outreach.limits(now=wed)["left"] > 0
+    late = outreach.limits(now=wed.replace(hour=21))
+    assert late["left"] == 0 and late["left_today"] > 0 and "sending hours" in late["reason"]
+    assert outreach.limits(now=sat)["left"] == 0
+
+
+def test_no_browser_is_opened_when_sending_is_not_allowed(tmp_out, monkeypatch):
+    _queue(ann="approved")
+    outreach.save_settings(hours_start=0, hours_end=1)  # a window that's closed most of the day
+    monkeypatch.setattr(outreach, "limits", lambda queue=None, now=None: {
+        "left": 0, "reason": "it's outside sending hours"})
+    monkeypatch.setattr(lb, "session", lambda **kw: pytest.fail("opened a browser"))
+    logs = []
+    asyncio.run(outreach.send_approved(log=logs.append, stop=threading.Event()))
+    assert logs == ["Not sending now: it's outside sending hours."]
 
 
 def test_send_loop_sends_parts_records_history_and_stops_at_cap(tmp_out, monkeypatch, fake_browser):
     _queue(ann="approved", bob="draft", cat="approved", dan="approved")
-    outreach.save_settings(2, 30, 30)
+    outreach.save_settings(daily_cap=2, gap_min=30, gap_max=30)
     sent = []
 
-    async def fake_send(page, human, item, on_part):
+    async def fake_send(page, human, item, on_part, qualifies=None):
         for i, part in enumerate(outreach.parts(item["message"])):
             on_part(i, part)
         sent.append(item["name"])
@@ -207,7 +260,7 @@ def test_send_loop_sends_parts_records_history_and_stops_at_cap(tmp_out, monkeyp
 def test_partial_send_keeps_what_went_out(tmp_out, monkeypatch, fake_browser):
     _queue(ann="approved")
 
-    async def half(page, human, item, on_part):
+    async def half(page, human, item, on_part, qualifies=None):
         on_part(0, "Hi ann")
         return "part 2 didn't clear after Send; check the chat before retrying", ""
     monkeypatch.setattr(messenger, "send_one", half)
@@ -220,7 +273,7 @@ def test_partial_send_keeps_what_went_out(tmp_out, monkeypatch, fake_browser):
 def test_existing_chat_is_not_sent_and_not_a_failure(tmp_out, monkeypatch, fake_browser):
     _queue(ann="approved", bob="approved", cat="approved", dan="approved")
 
-    async def existing(page, human, item, on_part):
+    async def existing(page, human, item, on_part, qualifies=None):
         return messenger.EXISTING_CHAT, "Them: thanks for connecting!"
     monkeypatch.setattr(messenger, "send_one", existing)
     asyncio.run(outreach.send_approved(log=lambda m: None, stop=threading.Event()))
@@ -230,14 +283,14 @@ def test_existing_chat_is_not_sent_and_not_a_failure(tmp_out, monkeypatch, fake_
     html = TestClient(main.app).get("/linkedin", params={"tab": "failed"}).text
     assert "Send anyway" in html and "thanks for connecting" in html
     TestClient(main.app).post("/linkedin/messages/approve", data={
-        "url": _url("ann"), "message": q[_url("ann")]["message"], "allow_existing": "1"})
+        "url": _url("ann"), "message": q[_url("ann")]["message"], "override": "existing_chat"})
     assert outreach.load_queue()[_url("ann")]["allow_existing"] is True
 
 
 def test_send_loop_stops_on_linkedin_pushback(tmp_out, monkeypatch, fake_browser):
     _queue(ann="approved", bob="approved")
 
-    async def blocked(page, human, item, on_part):
+    async def blocked(page, human, item, on_part, qualifies=None):
         raise lb.Blocked("LinkedIn redirected to /checkpoint/challenge")
     monkeypatch.setattr(messenger, "send_one", blocked)
     with pytest.raises(RuntimeError, match="pushed back"):
@@ -255,7 +308,7 @@ def test_sent_history_renders_as_bubbles(tmp_out):
 @pytest.mark.parametrize("review_first, approved, sends", [(True, 0, 0), (False, 2, 1)])
 def test_start_outreach_drafts_then_reviews_or_sends(tmp_out, monkeypatch, review_first,
                                                      approved, sends):
-    outreach.save_settings(3, 30, 30, review_first=review_first)
+    outreach.save_settings(daily_cap=3, review_first=review_first)
     _queue(ann="draft")
     drafted, runs = [], []
 
@@ -301,3 +354,66 @@ def test_live_endpoints(tmp_out, monkeypatch):
     assert r.status_code == 200 and r.content == b"\xff\xd8jpeg"
     d = client.get("/linkedin/live").json()
     assert d["has_frame"] and d["x"] == 640.0 and "log" in d
+
+
+def test_drafts_only_qualified_people_when_the_filter_is_on(tmp_out, monkeypatch):
+    li.save([_row("a", "Founder at A", "Ann A"), _row("b", "Founder at B", "Bob B")], li.DEFAULT_ROLES)
+    outreach.save_settings(require_experience=True)
+    monkeypatch.setattr(outreach, "draft_dm", lambda row, settings, recent: (f"Hi {row['name']}", ""))
+    monkeypatch.setattr(outreach.store, "get_settings", lambda: {})
+    logs = []
+    outreach.draft_messages(limit=5, log=logs.append)
+    assert outreach.load_queue() == {} and "Run Check profiles first" in logs[-1]
+    outreach.record_check(_url("b"), {"ok": True, "note": "2 yrs experience · BE 2020",
+                                      "exp_months": 24, "degree": "BE 2020"})
+    outreach.draft_messages(limit=5, log=logs.append)
+    assert [i["name"] for i in outreach.load_queue().values()] == ["Bob B"]
+
+
+def test_unqualified_at_send_time_is_skipped_not_failed(tmp_out, monkeypatch, fake_browser):
+    _queue(ann="approved", bob="approved", cat="approved", dan="approved")
+    li.save([_row(s, "Founder at X", s.title() + " Person") for s in ("ann", "bob", "cat", "dan")],
+            li.DEFAULT_ROLES)
+    outreach.save_settings(require_experience=True)
+    outreach.approve(_url("dan"), "Hi dan\n\nBuilt a thing.\n\nCall?", override="unqualified")
+
+    async def student(page, human, item, on_part, qualifies=None):
+        if qualifies is None:
+            return "", ""
+        ok, note = qualifies("Experience\n\nIntern\n\nX\n\nJan 2026 - Present", "")
+        return (messenger.UNQUALIFIED, note) if not ok else ("", "")
+    monkeypatch.setattr(messenger, "send_one", student)
+    asyncio.run(outreach.send_approved(log=lambda m: None, stop=threading.Event()))
+    q = outreach.load_queue()
+    assert [q[_url(s)]["status"] for s in ("ann", "bob", "cat")] == ["skipped"] * 3
+    assert q[_url("ann")]["blocked_by"] == "unqualified"
+    assert "no finished degree" in q[_url("ann")]["error"]
+    assert q[_url("dan")]["status"] == "sent", "Send anyway skips the check"
+    rows = {r["name"]: r for r in li.load_rows()}
+    assert rows["Ann Person"]["eligible"] == "no" and rows["Ann Person"]["checked_at"]
+    html = TestClient(main.app).get("/linkedin", params={"tab": "skipped"}).text
+    assert 'name="override" value="unqualified"' in html
+
+
+def test_check_profiles_records_results_and_respects_the_cap(tmp_out, monkeypatch, fake_browser):
+    li.save([_row("a", "Founder at A", "Ann A"), _row("b", "B.Tech Student | Founder at B", "Bob B"),
+             _row("c", "Founder at C", "Cat C"), _row("d", "Founder at D", "Dan D")], li.DEFAULT_ROLES)
+    outreach.save_settings(check_cap=2)
+
+    async def opened(page, human, row):
+        return ""
+
+    async def sections(page, human):
+        return ("Experience\n\nCEO\n\nX\n\nJan 2020 - Present",
+                "Education\n\nU\n\nBachelor of Engineering\n\n2014 - 2018")
+
+    async def no_wait(*a):
+        pass
+    monkeypatch.setattr(messenger, "open_profile", opened)
+    monkeypatch.setattr(outreach.lp, "read_sections", sections)
+    monkeypatch.setattr(lb, "wait", no_wait)
+    asyncio.run(outreach.check_profiles(limit=10, log=lambda m: None, stop=threading.Event()))
+    rows = {r["name"]: r for r in li.load_rows()}
+    assert [rows[n]["eligible"] for n in ("Ann A", "Cat C", "Dan D")] == ["yes", "yes", ""]
+    assert rows["Bob B"]["eligible"] == "no" and not rows["Bob B"]["checked_at"], \
+        "headline students aren't visited"

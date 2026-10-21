@@ -61,6 +61,28 @@ drafts enough for today's remaining slots, then waits for your review, or, with
 "Review every message before it's sent" switched off in Safety, approves the
 unflagged drafts and starts sending.
 
+## Who qualifies (1+ year of experience, finished degree)
+
+On by default (Safety → "Only people with a finished degree and real work
+experience"). Only people who qualify get a draft, and everyone is re-checked on
+their profile right before a message is sent.
+
+- **Headline first (free):** "Student", "Intern", "Aspiring", "Final year", or a
+  graduation year still to come ("NIT '27") rules a person out without a visit.
+- **Profile check:** **Check profiles** (step 2) reads up to 30 profiles per click,
+  20-60 s apart, at most 40 a day, only in sending hours. It scrolls to the
+  Experience and Education sections like a reader would.
+- **Experience:** months of non-internship roles, overlaps merged, only from
+  standalone date lines. Year-only dates count as little as possible ("2026 – 2026"
+  is one month). Minimum 12 months (adjustable).
+- **Degree:** a bachelor's or higher that has ended (a year-only end counts from
+  June), a degree listed without dates, or a university entry of 3+ finished years
+  with no degree name. A degree still running means "still studying". High school
+  and short programmes don't count.
+- Results land in the CSV (`eligible`, `eligibility_note`, `exp_months`, `degree`,
+  `checked_at`) and the "1+ yr & degree" column. Someone skipped at send time shows
+  the reason, with **Send anyway**.
+
 ## Message history
 
 Every part is saved with its time the moment it's sent (shown as chat bubbles
@@ -76,10 +98,19 @@ list by its class names, so it's best effort if LinkedIn changes them.)
 Per person: open the profile, check the name matches, skim it, click Message,
 confirm the chat is with that person, check for an earlier conversation, then
 for each part: type it at a human pace, check it matches what you approved,
-pause, Send, and record it once the box clears; wait 2.5-8 s, then the next part. Between messages: a random gap (Safety settings, default 90-240 s),
-sometimes a scroll through the feed. Stops at the daily cap (default 15), on
-any checkpoint / restriction / limit page, after 3 failures in a row, or when
-you press Stop. A message is never retried automatically, so nobody gets it twice.
+pause, Send, and record it once the box clears; wait 2.5-8 s, then the next part. Between people: a random gap (Safety settings, default 90-240 s), sometimes a
+scroll through the feed.
+
+How many go out is the smallest of three limits, all in Safety:
+- **Sending hours**: only Mon-Fri 10:00-19:00 by default; checked before every
+  person, and sending stops when the window closes.
+- **Weekly cap**: at most 50 in any rolling 7 days.
+- **Warm-up**: 5 a day at first, 2 more for each earlier day you've sent, up
+  to the daily cap (default 15), so a new routine ramps up over about a week.
+
+It also stops on any checkpoint / restriction / limit page, after 3 failures in
+a row, or when you press Stop, and it doesn't even open the browser when none
+of the limits allow a send. A message is never retried automatically, so nobody gets it twice.
 
 ## Files (all in gitignored `data/`)
 
