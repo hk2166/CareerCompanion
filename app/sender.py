@@ -5,7 +5,9 @@ Two independent caps guard this:
   * config.MAX_SENDS_PER_RUN     -- env-level hard ceiling per batch
 
 A draft only becomes sendable once you approve it in the review queue, so
-this never touches anything DeepSeek generated but you haven't seen.
+this never touches anything DeepSeek generated but you haven't seen. The
+recipient address is checked right before Gmail (app/mailcheck.py); a dead
+one is marked 'undeliverable' instead of bouncing.
 
 Batch sends are PACED: a randomized 20-45s gap between emails, because a
 burst of identical-pattern cold emails in the same second is exactly what
@@ -18,7 +20,8 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from app import config, drafter, guard, store, gmail_client, profiles, resume
+from app import (config, drafter, guard, store, gmail_client, mailcheck,
+                 profiles, resume)
 
 # Randomized delay between batch sends (seconds). Bursts hurt deliverability.
 SEND_GAP_RANGE = (20, 45)
@@ -115,6 +118,20 @@ def send_draft(draft_id):
         store.update_draft(draft_id, {"status": "failed",
                                       "error": "contact has no email"})
         return False, "contact has no email"
+
+    # Re-checked at send time, not just when the contact was found: mailboxes
+    # close, and older contacts were never checked. A bounce costs reputation.
+    email = contact["email"].strip()
+    chk = mailcheck.check(email)
+    if chk["result"] == "unknown":
+        store.update_draft(draft_id, {"status": "approved"})
+        return False, (f"couldn't check {email} right now ({chk['message']}); "
+                       f"left approved to try again")
+    reason = mailcheck.problem(chk, guessed=contact.get("email_source") == "guessed")
+    if reason:
+        store.update_draft(draft_id, {"status": "undeliverable",
+                                      "error": f"[not sent] {email}: {reason}"[:500]})
+        return False, f"not sent, {reason}"
 
     try:
         message_id = gmail_client.send_email(

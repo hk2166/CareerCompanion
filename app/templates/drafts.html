@@ -30,7 +30,7 @@ pollSend();
 
 <div class="row" style="margin-bottom:18px; justify-content:space-between">
   <div class="row">
-    {% for s in ['pending_review','approved','sent','failed','rejected','all'] %}
+    {% for s in ['pending_review','approved','sent','undeliverable','bounced','failed','rejected','all'] %}
       <a class="btn ghost {% if status_filter==s %}active{% endif %}"
          href="/drafts?status_filter={{ s }}&track={{ track }}"
          {% if status_filter==s %}style="color:var(--text);border-color:var(--accent)"{% endif %}>
@@ -57,7 +57,32 @@ pollSend();
       {% if t != 'all' %}<span class="muted">{{ track_counts.get(t, 0) }}</span>{% endif %}
     </a>
   {% endfor %}
+
+  {# Bulk approve what this tab shows. Drafts with a guard banner are left
+     out: they need a read before they go anywhere. #}
+  {% if status_filter == 'pending_review' %}
+    {% set clean = drafts | rejectattr('error') | list %}
+    {% set flagged = (drafts | length) - (clean | length) %}
+    {% set label = '' if track == 'all' else track_labels.get(track, track) + ' ' %}
+    {% if clean %}
+    <form method="post" action="/drafts/approve-all" class="row" style="margin-left:auto"
+          onsubmit="return confirm('Approve all {{ clean|length }} {{ label }}drafts on this page?{% if flagged %} The {{ flagged }} flagged by the guard stay in review.{% endif %} Nothing sends until you click Send all approved.')">
+      <input type="hidden" name="track" value="{{ track }}">
+      {% for d in clean %}<input type="hidden" name="draft_ids" value="{{ d.draft_id }}">{% endfor %}
+      {% if flagged %}<span class="muted" style="font-size:13px">{{ flagged }} flagged left for review</span>{% endif %}
+      <button class="ok" type="submit">Approve all {{ clean|length }} {{ label }}drafts</button>
+    </form>
+    {% endif %}
+  {% endif %}
 </div>
+
+{% if bulk_approved is not none %}
+<div class="banner ok">
+  Approved {{ bulk_approved }} draft{{ '' if bulk_approved == 1 else 's' }}. They go out from the
+  <a href="/drafts?status_filter=approved&track={{ track }}">approved</a> tab with
+  <em>Send all approved</em>, paced and within your daily cap.
+</div>
+{% endif %}
 
 {% if not drafts %}
 <div class="panel"><p class="muted" style="margin:0">Nothing here. Run the pipeline from the dashboard to generate drafts.</p></div>
@@ -71,7 +96,7 @@ pollSend();
       <span class="tag {{ d.persona }}">{{ d.persona or 'contact' }}</span>
       {% if d.verified %}<span class="tag ok">verified email</span>
       {% else %}<span class="tag warn">unverified</span>{% endif %}
-      <span class="tag {{ 'ok' if d.status=='sent' else ('bad' if d.status in ['failed','rejected'] else 'warn') }}">{{ d.status.replace('_',' ') }}</span>
+      <span class="tag {{ 'ok' if d.status=='sent' else ('bad' if d.status in ['failed','rejected','undeliverable','bounced'] else 'warn') }}">{{ d.status.replace('_',' ') }}</span>
       {% if d.role_category %}<span class="tag {{ d.role_category }}">{{ track_labels.get(d.role_category, d.role_category) }}</span>{% endif %}
       <div class="muted" style="font-size:13px; margin-top:5px">
         {{ d.contact_name or '(no name)' }}{% if d.contact_title %}, {{ d.contact_title }}{% endif %}

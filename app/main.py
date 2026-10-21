@@ -4,19 +4,27 @@ There is no login. This app can send email as you, so keep it bound to
 127.0.0.1 (start.sh does) rather than exposing it on a public URL.
 """
 
+import asyncio
+import importlib.util
 import threading
 import traceback
+from collections import Counter
+from datetime import datetime
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 import httpx
 from fastapi import FastAPI, Request, Form, File, UploadFile, HTTPException
-from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse, Response
+from fastapi.responses import (HTMLResponse, RedirectResponse, JSONResponse, Response,
+                               FileResponse)
 from fastapi.templating import Jinja2Templates
 
 from app import (config, store, sender, gmail_client, cv_parser, profiles, llm,
                  resume, export)
 from app.pipeline import run_pipeline
+from app import linkedin_outreach as outreach
+from scraper import linkedin_browser as lb
+from scraper import linkedin_scraper as linkedin
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -63,6 +71,10 @@ _run_lock = threading.Lock()
 # batch takes many minutes -- it must not run inside a request).
 _send_state = {"running": False, "log": [], "summary": None}
 
+# LinkedIn connect / scrape. One at a time: Chromium locks its profile folder.
+_li_state = {"running": False, "action": None, "log": [], "error": None}
+_li_stop = threading.Event()
+
 
 # ── Dashboard ─────────────────────────────────────────────────────────────
 
@@ -75,10 +87,13 @@ def dashboard(request: Request):
         gmail_ok, gmail_detail = gmail_client.check_connection()
 
     return templates.TemplateResponse(request, "dashboard.html", {"counts": counts,
+        "li": _li_counts(linkedin.load_rows(), outreach.load_queue()),
+        "li_connected": lb.session_status()["connected"],
         "pending": counts.get("pending_review", 0),
         "approved": counts.get("approved", 0),
         "sent": counts.get("sent", 0),
         "failed": counts.get("failed", 0),
+        "bad_address": counts.get("undeliverable", 0) + counts.get("bounced", 0),
         "sent_today": store.sent_today_count(),
         "daily_cap": settings.get("daily_send_cap", 25),
         "runs": store.recent_runs(5),
@@ -92,11 +107,11 @@ def dashboard(request: Request):
 
 @app.get("/drafts", response_class=HTMLResponse)
 def drafts_page(request: Request, status_filter: str = "pending_review",
-                track: str = "all"):
+                track: str = "all", approved: int | None = None):
     rows = store.draft_queue(
         status=None if status_filter == "all" else status_filter,
         track=None if track == "all" else track,
-        limit=200)
+        limit=500)  # high enough that "Approve all" covers the whole tab
     return templates.TemplateResponse(request, "drafts.html", {
         "drafts": rows,
         "status_filter": status_filter,
@@ -105,6 +120,7 @@ def drafts_page(request: Request, status_filter: str = "pending_review",
         "track_counts": store.count_drafts_by_track(),
         "track_labels": profiles.TRACK_LABELS,
         "resume_files": profiles.RESUME_FILES,
+        "bulk_approved": approved,
     })
 
 
@@ -261,6 +277,17 @@ def approve_draft(request: Request, draft_id: int,
     return RedirectResponse("/drafts", status_code=303)
 
 
+@app.post("/drafts/approve-all")
+def approve_all_drafts(request: Request, draft_ids: list[int] = Form([]),
+                       track: str = Form("all")):
+    """Approves exactly the drafts the page listed (it posts their ids), so a
+    draft created after the page loaded is never approved unseen."""
+    n = store.approve_drafts(draft_ids)
+    return RedirectResponse(
+        f"/drafts?status_filter=pending_review&track={quote(track)}&approved={n}",
+        status_code=303)
+
+
 @app.post("/drafts/{draft_id}/reject")
 def reject_draft(request: Request, draft_id: int):
     store.update_draft_if_status(draft_id, {"status": "rejected",
@@ -271,9 +298,11 @@ def reject_draft(request: Request, draft_id: int):
 
 @app.post("/drafts/{draft_id}/send")
 def send_one(request: Request, draft_id: int):
-    ok, detail = sender.send_single(draft_id)
-    return RedirectResponse(
-        f"/drafts?status_filter={'sent' if ok else 'approved'}", status_code=303)
+    sender.send_single(draft_id)
+    # Land on whichever tab the draft ended up in (sent, still approved,
+    # or undeliverable), where its reason is shown.
+    status = (store.get_draft(draft_id) or {}).get("status") or "approved"
+    return RedirectResponse(f"/drafts?status_filter={status}", status_code=303)
 
 
 def _background_send():
@@ -357,6 +386,197 @@ def run_status(request: Request):
         "summary": _run_state["summary"],
         "error": _run_state["error"],
     })
+
+
+# ── LinkedIn ──────────────────────────────────────────────────────────────
+
+_LI_TABS = ("draft", "approved", "sent", "failed", "skipped")
+
+
+def _background_linkedin(job):
+    def log(m):
+        _li_state["log"].append(str(m))
+    try:
+        job(log)
+    except Exception as e:
+        _li_state["error"] = (str(e).splitlines() or [type(e).__name__])[0]
+        log(traceback.format_exc()[-1500:])
+    finally:
+        _li_state["running"] = False
+        lb.status("")
+
+
+def _start_linkedin(action, job):
+    with _run_lock:
+        if _li_state["running"]:
+            return
+        _li_stop.clear()
+        _li_state.update(running=True, action=action, log=[], error=None)
+    threading.Thread(target=_background_linkedin, args=(job,), daemon=True).start()
+
+
+def _li_counts(rows, queue):
+    matched = [r for r in rows if r["role_match"]]
+    by_status = Counter(i["status"] for i in queue.values())
+    return {
+        "total": len(rows), "matched": len(matched),
+        "emails": sum(1 for r in matched if r.get("email")),
+        "email_checked": sum(1 for r in matched if r.get("email_status")),
+        "drafted": len(queue), "sent_today": outreach.sent_today(queue),
+        **{s: by_status[s] for s in _LI_TABS},
+    }
+
+
+def _li_back(tab):
+    return RedirectResponse(f"/linkedin?tab={tab if tab in _LI_TABS else 'draft'}#queue",
+                            status_code=303)
+
+
+@app.get("/linkedin", response_class=HTMLResponse)
+def linkedin_page(request: Request, role: str = "", tab: str = "draft"):
+    rows = linkedin.load_rows()
+    queue = outreach.load_queue()
+    by_url = {r["profile_url"]: r for r in rows}
+    matched = [r for r in rows if r["role_match"]]
+    tab = tab if tab in _LI_TABS else "draft"
+    items = [{**i, "email": by_url.get(i["profile_url"], {}).get("email", ""),
+              "parts": outreach.parts(i["message"]),
+              "existing": (i.get("error") or "").startswith("You already have a conversation")}
+             for i in queue.values() if i["status"] == tab]
+    items.sort(key=lambda i: i.get("sent_at") or i.get("approved_at") or i["drafted_at"],
+               reverse=tab in ("sent", "failed"))
+    updated = None
+    if linkedin.OUT_CSV.exists():
+        updated = datetime.fromtimestamp(linkedin.OUT_CSV.stat().st_mtime).strftime("%b %d, %H:%M")
+    return templates.TemplateResponse(request, "linkedin.html", {
+        "c": _li_counts(rows, queue),
+        "by_role": Counter(r["role_match"] for r in matched).most_common(),
+        "shown": [r for r in matched if not role or r["role_match"] == role],
+        "not_contacted": sum(1 for r in matched if r["profile_url"] not in queue
+                             and (not role or r["role_match"] == role)),
+        "role": role, "tab": tab, "items": items, "updated": updated,
+        "session": lb.session_status(),
+        "li_state": _li_state,
+        "settings": outreach.load_settings(),
+        # Scraping and sending drive a visible browser on this machine; Render has neither.
+        "ready": importlib.util.find_spec("playwright") is not None,
+    })
+
+
+@app.post("/linkedin/connect")
+def linkedin_connect(request: Request):
+    _start_linkedin("connect", lambda log: asyncio.run(linkedin.scrape(login_only=True, log=log)))
+    return RedirectResponse("/linkedin", status_code=303)
+
+
+@app.post("/linkedin/scrape")
+def linkedin_scrape(request: Request):
+    _start_linkedin("scrape", lambda log: asyncio.run(
+        linkedin.scrape(login_only=False, log=log, stop=_li_stop)))
+    return RedirectResponse("/linkedin", status_code=303)
+
+
+@app.post("/linkedin/emails")
+def linkedin_emails(request: Request, limit: int = Form(0)):
+    _start_linkedin("emails", lambda log: outreach.find_emails(
+        limit=limit or None, log=log, stop=_li_stop))
+    return RedirectResponse("/linkedin", status_code=303)
+
+
+@app.post("/linkedin/drafts")
+def linkedin_drafts(request: Request, limit: int = Form(20)):
+    _start_linkedin("drafts", lambda log: outreach.draft_messages(
+        limit=max(1, min(limit, 200)), log=log, stop=_li_stop))
+    return RedirectResponse("/linkedin", status_code=303)
+
+
+@app.post("/linkedin/outreach")
+def linkedin_outreach_start(request: Request, role: str = Form("")):
+    _start_linkedin("outreach", lambda log: outreach.start_outreach(
+        role=role or None, log=log, stop=_li_stop))
+    return RedirectResponse("/linkedin", status_code=303)
+
+
+@app.post("/linkedin/send")
+def linkedin_send(request: Request):
+    _start_linkedin("send", lambda log: asyncio.run(
+        outreach.send_approved(log=log, stop=_li_stop)))
+    return RedirectResponse("/linkedin", status_code=303)
+
+
+@app.post("/linkedin/stop")
+def linkedin_stop(request: Request):
+    _li_stop.set()
+    return RedirectResponse("/linkedin", status_code=303)
+
+
+@app.post("/linkedin/messages/approve")
+def linkedin_approve(request: Request, url: str = Form(...), message: str = Form(...),
+                     allow_existing: str = Form(""), back: str = Form("draft")):
+    if message.strip():
+        outreach.approve(url, message, allow_existing=allow_existing == "1")
+    return _li_back(back)
+
+
+@app.post("/linkedin/messages/approve-all")
+def linkedin_approve_all(request: Request):
+    outreach.approve_clean_drafts()
+    return _li_back("approved")
+
+
+@app.post("/linkedin/messages/status")
+def linkedin_set_status(request: Request, url: str = Form(...), to: str = Form(...),
+                        back: str = Form("draft")):
+    if to in ("draft", "skipped"):
+        outreach.update(url, status=to, approved_at=None)
+    return _li_back(back)
+
+
+@app.post("/linkedin/settings")
+def linkedin_settings(request: Request, daily_cap: int = Form(...),
+                      gap_min: int = Form(...), gap_max: int = Form(...),
+                      review_first: str = Form("")):
+    outreach.save_settings(daily_cap, gap_min, gap_max, review_first=review_first == "on")
+    return RedirectResponse("/linkedin#safety", status_code=303)
+
+
+@app.get("/linkedin/status")
+def linkedin_status(request: Request):
+    return JSONResponse({
+        "running": _li_state["running"],
+        "action": _li_state["action"],
+        "log": _li_state["log"][-40:],
+        "error": _li_state["error"],
+        "connected": lb.session_status()["connected"],
+        **_li_counts(linkedin.load_rows(), outreach.load_queue()),
+    })
+
+
+@app.get("/linkedin/live")
+def linkedin_live(request: Request):
+    live = lb.LIVE
+    return JSONResponse({
+        **{k: live[k] for k in ("active", "seq", "w", "h", "x", "y", "clicks", "label")},
+        "has_frame": live["frame"] is not None,
+        "running": _li_state["running"], "action": _li_state["action"],
+        "error": _li_state["error"], "log": _li_state["log"][-14:],
+    })
+
+
+@app.get("/linkedin/frame.jpg")
+def linkedin_frame(request: Request):
+    frame = lb.LIVE["frame"]
+    if not frame:
+        return Response(status_code=204)
+    return Response(frame, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/linkedin/connections.csv")
+def linkedin_csv(request: Request):
+    if not linkedin.OUT_CSV.exists():
+        raise HTTPException(404, "Nothing scraped yet")
+    return FileResponse(linkedin.OUT_CSV, media_type="text/csv",
+                        filename="linkedin_connections.csv")
 
 
 # ── Health ────────────────────────────────────────────────────────────────

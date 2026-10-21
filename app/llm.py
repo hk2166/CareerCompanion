@@ -19,20 +19,42 @@ Notes on the Claude path (per current API):
     visible JSON only and would otherwise truncate before any output.
   * A `refusal` stop_reason is surfaced as a RuntimeError so the pipeline
     records it against the draft instead of storing garbage.
+  * ANTHROPIC_API_KEY may hold several comma-separated keys. When a call
+    fails in a way another key could fix (bad key, billing, rate limit,
+    overload, network), the next key is tried; see _anthropic_structured.
 """
 
+import functools
 import json
+import logging
 
 from pydantic import ValidationError
 
 from app import config
 
+log = logging.getLogger(__name__)
+
 # Headroom for adaptive thinking on top of the visible output.
 CLAUDE_MIN_MAX_TOKENS = 16000
 
+# Statuses that say something about the key or its org -- invalid, billing,
+# no permission, model not available to that org, rate-limited -- so another
+# key may succeed. 5xx/529 and network errors are transient: trying the next
+# key doubles as a retry. Any other 4xx is the request's own fault and would
+# fail the same way on every key.
+_KEY_STATUSES = {401, 402, 403, 404, 429}
+
+# Index of the key that last worked; calls start there, so a key that is out
+# of credit costs one failed request, not one per email.
+_preferred_key = 0
+
+
+def _anthropic_keys():
+    return [k.strip() for k in config.ANTHROPIC_API_KEY.split(",") if k.strip()]
+
 
 def anthropic_active():
-    return bool(config.ANTHROPIC_API_KEY)
+    return bool(_anthropic_keys())
 
 
 def active_model():
@@ -54,22 +76,63 @@ def complete_structured(*, system, messages, schema, max_tokens=1000,
 
 # ── Claude ────────────────────────────────────────────────────────────────
 
+@functools.lru_cache(maxsize=None)
+def _client(key, max_retries):
+    import anthropic
+    return anthropic.Anthropic(api_key=key, max_retries=max_retries)
+
+
+def _describe(exc):
+    import anthropic
+    if isinstance(exc, anthropic.APIStatusError):
+        return f"error {exc.status_code}: {exc.message}"
+    return f"connection error: {exc}"
+
+
+def _next_key_may_help(exc):
+    import anthropic
+    if isinstance(exc, anthropic.APIConnectionError):  # includes timeouts
+        return True
+    if exc.status_code in _KEY_STATUSES or exc.status_code >= 500:
+        return True
+    # Out of credit used to come back as a plain 400, not a 402.
+    return exc.status_code == 400 and "credit balance" in str(exc.message).lower()
+
+
 def _anthropic_structured(system, messages, schema, max_tokens):
+    global _preferred_key
     import anthropic
 
-    client = anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY)
-    try:
-        response = client.messages.parse(
-            model=config.ANTHROPIC_MODEL,
-            max_tokens=max(max_tokens, CLAUDE_MIN_MAX_TOKENS),
-            system=system,
-            messages=messages,
-            output_format=schema,
-        )
-    except anthropic.APIStatusError as e:
-        raise RuntimeError(f"Claude API error {e.status_code}: {e.message}") from e
-    except anthropic.APIConnectionError as e:
-        raise RuntimeError(f"Claude API connection error: {e}") from e
+    keys = _anthropic_keys()
+    start = _preferred_key % len(keys)
+    order = list(range(start, len(keys))) + list(range(start))
+    failures = []
+    for n, i in enumerate(order):
+        last = n == len(order) - 1
+        # Every key but the last fails fast (no SDK retry/backoff), so a
+        # rate-limited or dead key hands over at once instead of waiting out
+        # retry-after; the last key keeps the SDK's default retries.
+        client = _client(keys[i], 2 if last else 0)
+        try:
+            response = client.messages.parse(
+                model=config.ANTHROPIC_MODEL,
+                max_tokens=max(max_tokens, CLAUDE_MIN_MAX_TOKENS),
+                system=system,
+                messages=messages,
+                output_format=schema,
+            )
+        except (anthropic.APIStatusError, anthropic.APIConnectionError) as e:
+            failures.append(f"key {i + 1}: {_describe(e)}")
+            if not last and _next_key_may_help(e):
+                log.warning("Anthropic key %d of %d failed (%s); trying the next one",
+                            i + 1, len(keys), _describe(e))
+                continue
+            if len(failures) == 1:
+                raise RuntimeError(f"Claude API {_describe(e)}") from e
+            raise RuntimeError(f"All {len(failures)} Anthropic keys tried failed -- "
+                               + "; ".join(failures)) from e
+        _preferred_key = i
+        break
 
     if response.stop_reason == "refusal":
         detail = ""

@@ -5,8 +5,11 @@ Two providers, used for what each is actually good at:
     persona. This is the only one that can do discovery.
   * Prospeo enrich-person  -- IDENTIFIES an already-named person and returns
     their email. Used as a second tier when enrich.so finds the person but
-    can't reveal an address.
-  * guessed careers@/hr@   -- last resort so a company is never a dead end.
+    can't reveal an address, or reveals one that doesn't exist.
+  * guessed careers@/jobs@/... -- last resort when no named person resolves.
+
+Every address is checked before it's kept (app/mailcheck.py): most guessed
+role inboxes don't exist, and each bounce costs Gmail sender reputation.
 
 Domain discovery reuses the waterfall shape proven in the personal-use tool:
 email-in-posting -> TLD-in-name -> slug guess with content verification.
@@ -18,7 +21,7 @@ import time
 
 import requests
 
-from app import config
+from app import config, mailcheck
 
 BROWSER_HEADERS = {
     "User-Agent": ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
@@ -44,7 +47,10 @@ TLDS = ["com", "io", "ai", "co", "net", "app", "tech", "dev"]
 SLUG_PREFIXES = ["get", "try", "use"]
 
 ENRICH_BASE = "https://dev.enrich.so/api/v3"
-HR_PREFIXES = ["careers", "jobs", "hr", "talent", "people"]
+# Role inboxes tried in order when no named person resolves; the first one
+# that takes mail wins. Most companies have only one or two of these.
+ROLE_PREFIXES = ["careers", "jobs", "hiring", "recruiting", "talent", "hr",
+                 "people", "hello", "team"]
 
 
 # ── Persona classification ────────────────────────────────────────────────
@@ -234,10 +240,13 @@ def prospeo_email(first, last, company, domain):
     if domain:
         payload["company_website"] = domain
     try:
+        # only_verified_email: no address rather than an unconfirmed one
+        # (and no charge when there isn't a verified one).
         resp = requests.post("https://api.prospeo.io/enrich-person",
                              headers={"X-KEY": config.PROSPEO_API_KEY,
                                       "Content-Type": "application/json"},
-                             json={"data": payload}, timeout=20)
+                             json={"only_verified_email": True, "data": payload},
+                             timeout=20)
         if resp.status_code != 200:
             return ""
         data = resp.json()
@@ -248,11 +257,42 @@ def prospeo_email(first, last, company, domain):
         return ""
 
 
+# ── Address checks ────────────────────────────────────────────────────────
+
+def checked(email, source):
+    """(email, source, verified) when a provider-found address can take mail,
+    else None. One that couldn't be checked at all is kept, unverified: the
+    send-time check gets another go at it."""
+    chk = mailcheck.check(email)
+    if mailcheck.problem(chk, guessed=False):
+        return None
+    return email, source, chk["result"] == "valid"
+
+
+def find_role_inbox(domain, skip=()):
+    """First role inbox at `domain` that takes mail: (email, check), or
+    (None, reason) when none does. If the check can't run at all, the first
+    guess is kept and the send-time check catches it later."""
+    tried = 0
+    for prefix in ROLE_PREFIXES:
+        email = f"{prefix}@{domain}"
+        if email in skip:
+            continue
+        chk = mailcheck.check(email)
+        if chk["result"] == "unknown" or not mailcheck.problem(chk, guessed=True):
+            return email, chk
+        tried += 1
+        if mailcheck.dead_domain(chk):
+            return None, f"{domain} takes no mail ({chk['message']})"
+    return None, f"none of the {tried} role inboxes tried at {domain} takes mail"
+
+
 # ── Public entry point ────────────────────────────────────────────────────
 
 def find_contacts(company_name, domain):
-    """Returns a list of contact dicts ready for the `contacts` table.
-    Never raises -- a company that can't be enriched returns []."""
+    """Returns a list of contact dicts ready for the `contacts` table, every
+    address checked. Never raises -- a company that can't be enriched, or
+    where no address takes mail, returns []."""
     try:
         people = _search_domain(domain)
     except Exception:
@@ -291,17 +331,17 @@ def find_contacts(company_name, domain):
         rev = revealed.get(p.get("id", ""), {})
         raw = rev.get("emailAddress") or rev.get("email") or ""
         email_domain = raw.split("@")[-1].lower() if "@" in raw else ""
-        verified = bool(raw) and email_domain == domain.lower()
 
-        email = raw if verified else ""
-        source = "enrich" if email else ""
-        if not email:
+        resolved = None
+        if raw and email_domain == domain.lower():
+            resolved = checked(raw, "enrich")
+        if not resolved:
             fallback = prospeo_email(first, last, company_name, domain)
             if fallback:
-                email, source, verified = fallback, "prospeo", True
-
-        if not email:
+                resolved = checked(fallback, "prospeo")
+        if not resolved:
             continue
+        email, source, verified = resolved
 
         out.append({
             "full_name": f"{first} {last}".strip(),
@@ -315,16 +355,19 @@ def find_contacts(company_name, domain):
             "country": p.get("countryName") or "",
         })
 
-    # Nothing named resolved -- fall back to a role inbox so the company
-    # stays actionable. Clearly marked unverified so you can tell it apart.
+    # Nothing named resolved -- fall back to a role inbox that takes mail, so
+    # the company stays actionable. email_source 'guessed' tells it apart.
     if not out:
+        email, chk = find_role_inbox(domain)
+        if not email:
+            return []
         out.append({
             "full_name": "",
             "title": "",
             "persona": "hr",
-            "email": f"{HR_PREFIXES[0]}@{domain}",
+            "email": email,
             "email_source": "guessed",
-            "verified": False,
+            "verified": chk["result"] == "valid",
             "linkedin_url": "",
             "city": "",
             "country": "",

@@ -27,11 +27,30 @@
   <div class="card"><div class="n">{{ approved }}</div><div class="l">Approved, not sent</div></div>
   <div class="card"><div class="n">{{ sent }}</div><div class="l">Sent all time</div></div>
   <div class="card"><div class="n">{{ sent_today }} / {{ daily_cap }}</div><div class="l">Sent today</div></div>
+  <div class="card"><div class="n">{{ bad_address }}</div><div class="l">Bad address (blocked / bounced)</div></div>
   <div class="card"><div class="n">{{ failed }}</div><div class="l">Failed</div></div>
 </div>
 
 <div class="row" style="margin-top:14px">
   <a class="btn ghost" href="/export/csv">Export CSV (all companies + contacts)</a>
+</div>
+
+<h2>LinkedIn</h2>
+<div class="panel row" style="justify-content:space-between">
+  <div class="row">
+    {% if li_connected %}<span class="tag ok">Connected</span>
+    {% else %}<span class="tag warn">Not connected</span>{% endif %}
+    <span class="muted" style="font-size:14px">
+      {{ li.total }} scraped · {{ li.matched }} founders / CXOs · {{ li.emails }} emails found ·
+      {{ li.approved }} DMs approved · {{ li.sent }} sent
+    </span>
+  </div>
+  <div class="row">
+    {% if not li_connected %}
+    <form method="post" action="/linkedin/connect" style="margin:0"><button>Connect LinkedIn</button></form>
+    {% endif %}
+    <a class="btn ghost" href="/linkedin">Open LinkedIn dashboard</a>
+  </div>
 </div>
 
 <h2>Run the pipeline</h2>

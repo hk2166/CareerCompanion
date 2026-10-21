@@ -156,8 +156,9 @@ def _enrich_companies(companies, log):
             rows = [{**c, "company_id": company["id"]} for c in contacts]
             store.insert_contacts(rows)
             total_contacts += len(rows)
-            store.set_company_state(company["id"],
-                                    "enriched" if rows else "no_contact")
+            store.set_company_state(
+                company["id"], "enriched" if rows else "no_contact",
+                notes=None if rows else "no address there takes mail")
 
             named = sum(1 for c in contacts if c["full_name"])
             log(f"  [{i}] OK {company['name']} -> {domain} "

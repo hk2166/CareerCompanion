@@ -73,7 +73,7 @@ create table if not exists contacts (
     persona      text,   -- ceo | cto | hr | other
     email        text,
     email_source text,   -- enrich | prospeo | guessed | posting
-    verified     boolean default false,
+    verified     boolean default false,  -- mail server confirmed the mailbox exists
     linkedin_url text,
     city         text,
     country      text,
@@ -97,6 +97,8 @@ create table if not exists drafts (
     model         text,
     status        text not null default 'pending_review',
         -- pending_review | approved | sent | failed | rejected
+        -- | undeliverable (address checked dead, not sent)
+        -- | bounced (sent, then found to be a dead address)
     error         text,
     gmail_message_id text,
     created_at    timestamptz default now(),

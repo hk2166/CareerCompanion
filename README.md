@@ -80,7 +80,14 @@ check also catches templated emails: a draft must pick up something specific
 from *this* posting (a tool it names, what the team builds) that isn't
 everyday English, job-ad boilerplate, or the candidate's own material. The
 common-word list behind it is `app/common_words.txt`, regenerated from the
-scraped postings by `scripts/build_common_words.py`. Two independent
+scraped postings by `scripts/build_common_words.py`. Every address is
+checked with enrich.so's email validation (`app/mailcheck.py`) when a contact
+is found and again right before Gmail, so mail to a mailbox that doesn't
+exist is never sent: guessed `careers@` inboxes are swapped for one that
+works (`jobs@`, `hiring@`, ...), and drafts with no working address land in
+the **undeliverable** tab. `scripts/check_emails.py` sweeps contacts stored
+before the check existed and marks past sends to dead mailboxes **bounced**.
+Two independent
 caps (`daily_send_cap` in the dashboard, `MAX_SENDS_PER_RUN` in env) limit
 volume, and batch sends are paced 20–45s apart to protect your Gmail
 reputation. Scraped job text is passed to DeepSeek as untrusted data.

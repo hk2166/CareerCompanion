@@ -190,6 +190,15 @@ def insert_contacts(rows):
     return res.data or []
 
 
+def update_contact(contact_id, patch):
+    db().table("contacts").update(patch).eq("id", contact_id).execute()
+
+
+def delete_contact(contact_id):
+    """Only for a contact with no drafts -- drafts cascade with it."""
+    db().table("contacts").delete().eq("id", contact_id).execute()
+
+
 def contacts_for_company(company_id):
     res = (db().table("contacts").select("*")
            .eq("company_id", company_id).execute())
@@ -241,6 +250,18 @@ def update_draft_if_status(draft_id, patch, statuses):
     res = (db().table("drafts").update(patch)
            .eq("id", draft_id).in_("status", list(statuses)).execute())
     return (res.data or [None])[0]
+
+
+def approve_drafts(draft_ids):
+    """Bulk approve. Only drafts still awaiting review move -- one sent or
+    rejected meanwhile is left alone. Returns how many were approved."""
+    ids, approved = list(draft_ids), 0
+    for i in range(0, len(ids), 300):
+        res = (db().table("drafts")
+               .update({"status": "approved", "reviewed_at": _now()})
+               .in_("id", ids[i:i + 300]).eq("status", "pending_review").execute())
+        approved += len(res.data or [])
+    return approved
 
 
 def claim_draft_for_send(draft_id):
@@ -298,6 +319,12 @@ def all_jobs():
                        order="id", desc=True)
 
 
+def all_drafts():
+    """Every draft's id, contact, company and status -- for
+    scripts/check_emails.py."""
+    return _select_all("drafts", "id,contact_id,company_id,status", order="id")
+
+
 def all_job_descriptions():
     """Every scraped job description -- the corpus scripts/build_common_words.py
     learns job-posting boilerplate from."""
@@ -340,9 +367,11 @@ def company_tracks(company_ids):
 
 
 def sent_today_count():
+    """Includes sends later found to have bounced: they went out, and the
+    cap is there to protect sender reputation, which bounces hurt most."""
     start = datetime.now(timezone.utc).strftime("%Y-%m-%dT00:00:00+00:00")
     res = (db().table("drafts").select("id", count="exact")
-           .eq("status", "sent").gte("sent_at", start).execute())
+           .in_("status", ["sent", "bounced"]).gte("sent_at", start).execute())
     return res.count or 0
 
 
