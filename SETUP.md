@@ -1,425 +1,285 @@
-# Job Outreach Pipeline — Setup Guide
+# CareerCompanion: setup guide
 
-One guide, start to finish: what this is, how to get every credential, how to
-run it on your Mac, and how to deploy it to Render.
-
-Budget about 45 minutes for a first run-through. The Google step is the
-fiddliest; everything else is copy-paste.
-
----
-
-## 1. What this actually does
+CareerCompanion finds early-career engineering jobs, works out who to write to
+at each company, drafts an email from your CV, and sends it from your Gmail
+**after you approve it** in a dashboard on your own machine.
 
 ```
-   Job boards (12 sources)
-            │  fetch + early-career engineering filter, tag resume track
-            ▼
-   Companies ──► find domain ──► find CEO / CTO / HR  (enrich.so → Prospeo → careers@)
-            │
-            ▼
-   DeepSeek drafts a personalized email per contact, from the resume that fits the role
-            │
-            ▼
-   ┌──────────────────────────────┐
-   │  REVIEW QUEUE  (dashboard)   │  ← nothing sends without you clicking Approve
-   └──────────────────────────────┘
-            │  approve
-            ▼
-   Gmail API sends as you
-            │
-            ▼
-   Supabase records who was contacted  → never contacted twice
+fetch jobs -> find CEO / CTO / HR -> AI drafts from your CV -> YOU APPROVE -> Gmail sends
 ```
 
-**The review gate is deliberate.** DeepSeek drafts, you approve, then it sends.
-There is no path in this codebase that emails a stranger without a human
-clicking Approve first.
+It runs on macOS or Linux (not Windows). Setup takes about 15 minutes, most of
+it getting keys.
 
-Two independent send limits protect your Gmail reputation:
-`daily_send_cap` (editable in the dashboard) and `MAX_SENDS_PER_RUN` (env var).
+## The short version
 
-### Files
-
-| Path | What it is |
-|---|---|
-| `app/main.py` | FastAPI routes + dashboard |
-| `app/pipeline.py` | Orchestration: fetch → enrich → draft |
-| `app/enrich.py` | Domain + CEO/CTO/HR discovery (enrich.so, Prospeo) |
-| `app/drafter.py` | DeepSeek email drafting |
-| `app/cv_parser.py` | CV upload → auto-fill Settings (PDF/DOCX/TXT) |
-| `app/gmail_client.py` | Gmail API sending |
-| `app/sender.py` | Approved-draft sending + caps |
-| `app/store.py` | All Supabase reads/writes |
-| `app/profiles.py` | Your five per-role resume profiles (dev / AI-ML / data / robotics / startup) |
-| `scraper/` | Job scraper (12 sources) + early-career engineering filter |
-| `scraper/keywords.py` | What counts as a match — tune targeting here |
-| `supabase_schema.sql` | Database schema — run once |
-| `scripts/gmail_auth.py` | One-time Google OAuth → refresh token |
-| `scripts/add_ats_companies.py` | Add & verify ATS boards to poll (Greenhouse/Lever/…) |
-| `scripts/run_pipeline.py` | CLI runner (alternative to the dashboard button) |
-
----
-
-## 2. Prerequisites
-
-- **Python 3.11 or 3.12** (you have 3.12 at `/opt/homebrew/bin/python3.12`).
-  Avoid the macOS system `python3` — it's older and makes Google's libraries
-  emit warnings.
-- A Google account you want to send from.
-- Accounts: [Supabase](https://supabase.com) (free), [DeepSeek
-  Platform](https://platform.deepseek.com), [Render](https://render.com) (for deploy).
-- Your existing `ENRICH_API_KEY` and `PROSPEO_API_KEY`.
+From this folder, in Terminal:
 
 ```bash
-cd ~/CareerCompanion
-/opt/homebrew/bin/python3.12 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-cp .env.example .env
+./setup.sh     # once: walks you through everything below
+./start.sh     # every time: starts the app and opens your browser
 ```
 
-Keep `.env` open — you'll fill it in as you go.
+Then upload your CV in **Settings**; the dashboard links to it.
+
+`setup.sh` is safe to run again at any time. Finished steps are skipped, and a
+value already in `.env` is never overwritten (edit `.env` to change one).
+Keys and passwords are typed hidden and never printed back. If you stop
+halfway, or press Ctrl-C, run it again to pick up where you left off.
 
 ---
 
-## 3. Supabase (database)
+## What setup.sh asks, step by step
 
-1. Go to [supabase.com](https://supabase.com) → **New project**. Any name.
-   Pick a region near you. Save the database password it gives you (you won't
-   need it here, but don't lose it).
-2. Wait ~2 minutes for provisioning.
-3. Left sidebar → **SQL Editor** → **New query**. Open `supabase_schema.sql`
-   from this folder, paste the whole thing in, click **Run**. It creates 7
-   tables and a view. Safe to re-run: on an existing install it only adds
-   what's missing.
-4. Left sidebar → **Project Settings** (gear) → **API**. Copy two values:
+### Step 0: an older copy (optional)
 
-   | Supabase field | Goes in `.env` as |
-   |---|---|
-   | Project URL | `SUPABASE_URL` (or `NEXT_PUBLIC_SUPABASE_URL` — both are accepted) |
-   | `service_role` key (click "Reveal") | `SUPABASE_SERVICE_KEY` |
+*"Updating from an older copy? Drag its folder here, or press Enter."*
 
-> **Use `service_role`, not `anon`.** This is a server-side app that needs to
-> bypass row-level security. The service_role key must never reach a browser —
-> this app only ever uses it backend-side. Don't paste it anywhere public.
+If you used CareerCompanion before, drag the old folder into the Terminal
+window and press Enter. It copies `.env` (your keys), `data/` (jobs, contacts
+and **sent history**, so nobody is emailed twice), `profile/` (your CV and
+saved resume), any `client_secret*.json` and `.linkedin_profile/` (the
+logged-in LinkedIn browser). If one of those already exists here, it asks
+**Replace yours? [y/N]**; when you say yes, yours is moved to
+`.setup-backup/<date>/` rather than deleted.
 
-### (Optional) Add ATS company boards to poll
+First time? Just press Enter.
 
-Out of the box the pipeline polls 6 always-on job boards (RemoteOK,
-WeWorkRemotely, Hacker News "who is hiring", Remotive, Jobicy, newsletters).
-That already works with zero extra setup.
+### Step 1: Python 3.11 or 3.12
 
-On top of that, it can poll individual companies' ATS boards (Greenhouse,
-Lever, Ashby, Workable, SmartRecruiters, Breezy) if you tell it which ones.
-This is optional but worth it — ATS boards are where most startup/AI roles
-actually get posted. Add them with `scripts/add_ats_companies.py`, giving it a
-`platform:slug` list (the slug is the company id in a board URL, e.g.
-`boards.greenhouse.io/SLUG`, `jobs.lever.co/SLUG`, `jobs.ashbyhq.com/SLUG`):
+Nothing to answer unless it's missing. It looks for Python 3.11 or 3.12 (other
+versions aren't tested). If there's none:
 
-```bash
-.venv/bin/python scripts/add_ats_companies.py greenhouse:stripe lever:ramp ashby:openai
-# or from a file, one "platform,slug" per line:
-.venv/bin/python scripts/add_ats_companies.py boards.txt
-```
+- **Mac with Homebrew:** it offers to run `brew install python@3.12`.
+- **Mac without Homebrew:** install from
+  [python.org/downloads/macos](https://www.python.org/downloads/macos/), then
+  run `./setup.sh` again.
+- **Debian / Ubuntu:** `sudo apt install python3.12 python3.12-venv`, then run
+  it again.
 
-It verifies each board is live before saving and is safe to re-run. Build the
-list over time as you spot companies you'd apply to.
+### Step 2: packages
 
-> If you ever have a bulk SQLite cache of boards from another tool, there's
-> also `scripts/migrate_ats_companies.py path/to/jobs.db`.
+Creates `.venv` in this folder and installs `requirements.txt` into it. A few
+minutes the first time; it needs an internet connection.
 
----
+### Step 3: AI keys (at least one)
 
-## 4. DeepSeek API key (drafting)
+The AI writes your emails and reads your CV. It asks for three keys; press
+Enter to skip any, but you need at least one. When a provider fails (bad key,
+no credit, rate limit, outage) the next one with a key takes over, in the
+order set by `LLM_ORDER` (default `anthropic,openai,deepseek`).
 
-1. [platform.deepseek.com](https://platform.deepseek.com) → **API keys** →
-   **Create new API key**. Copy it (shown once).
-2. Put it in `.env` as `DEEPSEEK_API_KEY`.
-3. Add credit under **Billing** if the account is new — DeepSeek is prepay,
-   like most LLM APIs.
+| Provider | Where to get a key | `.env` name |
+|---|---|---|
+| Claude (Anthropic) | [console.anthropic.com/settings/keys](https://console.anthropic.com/settings/keys) | `ANTHROPIC_API_KEY` |
+| OpenAI | [platform.openai.com/api-keys](https://platform.openai.com/api-keys) | `OPENAI_API_KEY` |
+| DeepSeek | [platform.deepseek.com/api_keys](https://platform.deepseek.com/api_keys) | `DEEPSEEK_API_KEY` |
 
-Model is `deepseek-chat` by default (`DEEPSEEK_MODEL` in `.env` if you want
-to change it). DeepSeek's per-token pricing is a small fraction of Claude's —
-check current rates at
-[platform.deepseek.com/api-docs/pricing](https://platform.deepseek.com/api-docs/pricing),
-but expect drafting 100 emails to cost cents, not dollars.
+All three are prepaid: add a little credit under Billing on a new account.
 
-`app/drafter.py` uses the `openai` Python SDK pointed at DeepSeek's endpoint
-(`base_url="https://api.deepseek.com"`) — DeepSeek's API is intentionally
-OpenAI-compatible, so no DeepSeek-specific SDK is needed.
+A key you already export in your shell (in `~/.zshrc` or `~/.bashrc`, say)
+counts: setup says it found it there and doesn't ask. A key exported in the
+shell also wins over the same key in `.env` when the app starts.
 
----
+### Step 4: storage (local files, or Supabase)
 
-## 5. Google Cloud + Gmail (sending) — the fiddly one
+*"Use Supabase? [y/N]"*. Press Enter for the default.
 
-You're creating an OAuth client so the app can send mail **as you**. Scope is
-`gmail.send` only: it can send, it cannot read your inbox.
+- **No (default):** everything (jobs, contacts, drafts, sent history) is kept
+  in plain JSON files under `data/db/`. Nothing else to set up.
+- **Yes:** a free hosted Postgres database instead. Create a project at
+  [supabase.com/dashboard/projects](https://supabase.com/dashboard/projects),
+  then in **Project Settings -> API** copy:
+  - the **Project URL** (`https://<ref>.supabase.co`) -> `SUPABASE_URL`
+  - the **service_role** key, not the anon key -> `SUPABASE_SERVICE_KEY`.
+    It bypasses row-level security, so it stays on your machine.
 
-> **Shortcut:** paste `scripts/gcp_setup.sh` into Google Cloud Shell and run
-> `bash gcp_setup.sh`. It creates the project, enables the API, walks you
-> through the console steps below with direct links, and prints the three
-> `GOOGLE_*` values at the end.
+  Setup then opens your project's SQL editor and (on a Mac) puts
+  `supabase_schema.sql` on the clipboard: paste it, click **Run**, and wait for
+  "Success". Safe to re-run on an existing database.
 
-### 5a. Create the project and enable the API
+Switching later doesn't move data between the two: each starts empty, apart
+from the starter list of job boards.
 
-1. [console.cloud.google.com](https://console.cloud.google.com) → project
-   dropdown (top left) → **New Project**. Name it `outreach-pipeline` → Create.
-2. Make sure that project is selected in the dropdown.
-3. Search bar → **Gmail API** → **Enable**.
+### Step 5: contacts (enrich.so, and optionally Prospeo)
 
-### 5b. Configure the consent screen
+- **enrich.so** (`ENRICH_API_KEY`, from [enrich.so](https://enrich.so)) finds
+  the CEO / CTO / HR person at each company, and checks every address before
+  an email goes to it. **Without it nothing can be sent**: setup warns you if
+  you skip it.
+- **Prospeo** (`PROSPEO_API_KEY`, from [prospeo.io](https://prospeo.io)) is an
+  optional second source when enrich.so finds nobody.
 
-4. Left menu → **APIs & Services** → **OAuth consent screen**.
-5. User type: **External** → Create.
-   (*"External" just means not a Workspace-internal app. It stays private to
-   you unless you publish it.*)
-6. Fill only the required fields: App name (`Outreach Pipeline`), your email
-   for both support and developer contact. **Save and Continue**.
-7. **Scopes** screen → **Add or Remove Scopes** → search `gmail.send` → tick
-   `.../auth/gmail.send` → Update → **Save and Continue**.
-8. **Test users** → **Add Users** → enter your own Gmail address → Save.
+### Step 6: Gmail
 
-   > This step is essential. While the app is in "Testing" mode, only listed
-   > test users can authorize it. Skip it and step 5d fails with `access_denied`.
+It asks for the Gmail address to send from (`SENDER_EMAIL`), then checks
+whether sending already works. If not, you pick one of two ways:
 
-9. **Save and Continue** → **Back to Dashboard**.
+**[1] App password (recommended).** No Google Cloud project needed.
 
-### 5c. Create the OAuth client
+1. Setup opens
+   [myaccount.google.com/signinoptions/twosv](https://myaccount.google.com/signinoptions/twosv).
+   App passwords need 2-Step Verification, so turn it on if it's off.
+2. It opens
+   [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords).
+   Create one (call it CareerCompanion) and copy the 16 letters.
+3. Paste it when asked (it's hidden; the spaces Google shows don't matter).
+   Setup logs in to Gmail once to prove it works, without sending anything,
+   and offers another try if it doesn't.
 
-10. **APIs & Services** → **Credentials** → **Create Credentials** →
-    **OAuth client ID**.
-11. Application type: **Desktop app**. Name it anything → **Create**.
+Some work or school (Google Workspace) accounts have app passwords turned off
+by their admin. Use option 2 then.
 
-    > Desktop app is correct even though this deploys as a web service. The
-    > browser consent happens once, locally, on your Mac. The server only ever
-    > uses the resulting refresh token — it never runs a browser flow.
+**[2] Google Cloud (advanced).** Your own OAuth app, scope `gmail.send` only:
+it can send as you and can't read your mail.
 
-12. **Download JSON**. Save it into this folder as `client_secret.json`
-    (already gitignored).
+1. If the `gcloud` command is installed and logged in, setup creates a project
+   and turns on the Gmail API for you. Otherwise it opens the console's
+   new-project page and the Gmail API page: create a project, keep it
+   selected, click **Enable**.
+2. [Branding](https://console.cloud.google.com/auth/branding): **Get started**
+   -> app name CareerCompanion, your email as support email -> Audience
+   **External** -> your email as contact -> agree -> **Create**.
+3. [Audience](https://console.cloud.google.com/auth/audience): **Test users ->
+   Add users** -> your Gmail -> Save. Then **Publish app -> Confirm**, or the
+   sign-in expires after 7 days.
+4. [Clients](https://console.cloud.google.com/auth/clients): **Create client**
+   -> Application type **Desktop app** -> Create -> **Download JSON**.
+5. Setup watches `~/Downloads` for the `client_secret*.json` file (up to 10
+   minutes), moves it into this folder (it's gitignored), and opens Google's
+   sign-in. "Google hasn't verified this app" is expected for your own app:
+   **Advanced -> Go to CareerCompanion -> Continue**. The three `GOOGLE_*`
+   values are saved into `.env` for you.
 
-### 5d. Get your refresh token
+When all three `GOOGLE_*` values are set they're used instead of an app
+password.
 
-```bash
-.venv/bin/python scripts/gmail_auth.py client_secret.json
-```
+### Step 7: LinkedIn (optional)
 
-A browser opens. Pick your Google account. You'll see **"Google hasn't verified
-this app"** — that's expected for a personal app in Testing mode. Click
-**Advanced** → **Go to Outreach Pipeline (unsafe)** → **Continue** → **Allow**.
-
-The script prints three lines. Paste all three into `.env`, and add your address:
-
-```
-GOOGLE_CLIENT_ID=...
-GOOGLE_CLIENT_SECRET=...
-GOOGLE_REFRESH_TOKEN=...
-SENDER_EMAIL=you@gmail.com
-```
-
-> Refresh tokens for apps in **Testing** mode expire after **7 days**. Once
-> you're happy with it, go back to the OAuth consent screen and click
-> **Publish App** — tokens then stop expiring. You don't need Google
-> verification for a personal-use app with only your own account.
+*"[y/N]"*. The LinkedIn page messages founders among your own connections
+through a real browser on your machine. Saying yes installs Playwright and
+Chromium (about 150 MB). See [docs/linkedin-outreach.md](docs/linkedin-outreach.md)
+and [docs/linkedin-safety-rules.md](docs/linkedin-safety-rules.md).
 
 ---
 
-## 6. Remaining `.env` values
-
-```bash
-# your existing keys
-ENRICH_API_KEY=...
-PROSPEO_API_KEY=...
-```
-
-The dashboard has no login. Fine on localhost, **never** on a public URL —
-anyone who can reach it can send email as you.
-
----
-
-## 7. Run it on your Mac
+## First run
 
 ```bash
 ./start.sh
 ```
 
-This is the one command to remember from here on — it creates the venv if
-it's missing, confirms `.env` exists, starts the server, and opens your
-browser to it automatically. Run it again anytime and it either launches
-fresh or, if the app's already up, just opens the existing tab instead of
-starting a duplicate.
+It opens <http://127.0.0.1:8000> (`PORT=8001 ./start.sh` for another port).
+Running it again while the app is up just opens the browser.
 
-(Equivalent manual command, if you want the reload log inline in the same
-terminal instead of backgrounded: `.venv/bin/uvicorn app.main:app --reload --port 8000`)
+1. **Settings.** The dashboard says *"Start here: upload your CV in
+   Settings"*. Upload your CV (PDF, DOCX or TXT); the AI fills in the form from
+   it. Check what it extracted, then click **Save**. Drafts are written only
+   from what's here, so add anything the CV leaves out. The daily send cap is
+   set here too.
+2. **Dashboard.** Set "New companies to enrich" to `5` for a first test, then
+   **Run now** and watch the live log.
+3. **Review queue.** Read every draft, edit anything that's off, **Approve**
+   the good ones and **Reject** the rest.
+4. **Send.** Approved drafts can be sent one at a time or with **Send all
+   approved**, which is capped by your daily limit and spaced 20-45 seconds
+   apart.
 
-Open <http://127.0.0.1:8000>.
+Start small: send two or three approved drafts one at a time, and check them
+in your Gmail **Sent** folder, before you use **Send all approved**.
 
-If something's missing you get a clear "Configuration missing" page naming the
-variable, not a stack trace.
-
-**First-run order:**
-
-1. **Settings tab (optional).** Drafting already writes from your five
-   per-role resumes in `app/profiles.py`, picking the one that fits each job,
-   so you can skip this and go straight to a run. Use Settings only to override
-   your name/headline, add extra background the resumes don't cover, set tone,
-   or change the daily send cap. (The "Fill from a CV" upload still works if
-   you'd rather drive a single profile from one file — it only pre-fills the
-   form, nothing saves until you click **Save**.)
-
-   > DeepSeek never invents experience: it writes only from your resume
-   > profiles plus anything you add here.
-
-2. **Dashboard** → set "New companies to enrich" to `5` for a first test →
-   **Run now**. Watch the live log. A first run takes a few minutes (longer if
-   you've added a lot of ATS boards to poll).
-
-3. **Review Queue** → read what DeepSeek wrote. Edit the subject/body inline if
-   you want. **Approve** the good ones, **Reject** the rest.
-
-4. Approved drafts get a **Send this one now** button, or use **Send all
-   approved** at the top.
-
-**Send a test to yourself first.** Before approving anything real, manually
-change one contact's email to your own address in the Supabase table editor,
-approve that draft, send it, and confirm it arrives and looks right.
-
-CLI alternative to the Run button:
+Job boards: out of the box the app polls public job feeds (RemoteOK, Hacker
+News "Who is hiring", The Muse, Remotive and more). The starter list of company job boards (Greenhouse, Lever, Ashby, ...) in
+`starter/ats_companies.csv` is currently empty, so add the companies you care
+about:
 
 ```bash
-.venv/bin/python scripts/run_pipeline.py --limit 10
-.venv/bin/python scripts/run_pipeline.py --fetch-only   # spends no credits
+.venv/bin/python scripts/add_ats_companies.py greenhouse:stripe lever:ramp ashby:openai
+.venv/bin/python scripts/add_ats_companies.py boards.txt   # one "platform,slug" per line
 ```
+
+The slug is the company's id in a board URL (`boards.greenhouse.io/SLUG`,
+`jobs.lever.co/SLUG`, `jobs.ashbyhq.com/SLUG`). Each board is checked before
+it's saved.
 
 ---
 
-## 8. Deploy to Render
-
-### 8a. Get the code into a Git repo
-
-This folder is already a git repo. It contains your resumes
-(`profile/`), so the GitHub repo **must be private**. `.env` and
-`client_secret.json` are gitignored; your resume PDFs are not, so they will be
-committed — which is fine for a private repo, and a private repo is what you
-want here.
+## Setting up by hand (if setup.sh can't)
 
 ```bash
-cd ~/CareerCompanion
-git add .
-git commit -m "Retarget to early-career engineering roles"
+python3.12 -m venv .venv                 # or python3.11
+.venv/bin/pip install -r requirements.txt
+cp .env.example .env
+chmod 600 .env
 ```
 
-Check nothing secret got staged before you push:
+Fill in `.env` (every secret starts empty; the comments show the format):
+
+| Variable | Needed? | See |
+|---|---|---|
+| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY` | at least one | step 3 |
+| `SUPABASE_URL` + `SUPABASE_SERVICE_KEY` | both or neither | step 4 |
+| `ENRICH_API_KEY` | to send anything | step 5 |
+| `PROSPEO_API_KEY` | optional | step 5 |
+| `SENDER_EMAIL` + `GMAIL_APP_PASSWORD` | to send (app password route) | step 6 |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN` | instead of the app password | step 6 |
+
+For the Google Cloud route, after downloading the client JSON:
 
 ```bash
-git status --short
-grep -rn "sk-ant\|service_role\|GOCSPX" . --include="*.py" --include="*.yaml" 2>/dev/null || echo "clean"
+.venv/bin/python scripts/gmail_auth.py client_secret.json --write-env
 ```
 
-`.env` and `client_secret.json` are gitignored — confirm they do **not** appear
-in `git status`. Then create a **private** repo on GitHub and push:
+`scripts/gcp_setup.sh` does the same from Google Cloud Shell, if you'd rather
+not install anything locally; it prints the three values for you to paste.
 
-```bash
-git remote add origin https://github.com/YOUR-USERNAME/outreach-pipeline.git
-git branch -M main
-git push -u origin main
-```
-
-### 8b. Create the Render service
-
-1. [render.com](https://render.com) → **New** → **Web Service** → connect your
-   GitHub → pick the repo.
-2. Settings:
-
-   | Field | Value |
-   |---|---|
-   | Runtime | Python 3 |
-   | Build Command | `pip install -r requirements.txt` |
-   | Start Command | `uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1` |
-   | Health Check Path | `/health` |
-   | Instance Type | **Starter** ($7/mo) |
-
-   > Keep `--workers 1`. The live run log lives in process memory, so a second
-   > worker would serve a different, empty view of the same run.
-
-   > Use Starter, not Free. Free instances sleep after 15 minutes of inactivity
-   > and would kill a pipeline run mid-flight.
-
-3. **Environment** tab → add every variable from your `.env`:
-
-   `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `DEEPSEEK_API_KEY`, `DEEPSEEK_MODEL`,
-   `ENRICH_API_KEY`, `PROSPEO_API_KEY`, `GOOGLE_CLIENT_ID`,
-   `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`, `SENDER_EMAIL`,
-   `LOCATION_MODE`, `MAX_SENDS_PER_RUN`, `MAX_CONTACTS_PER_COMPANY`, and
-   `PYTHON_VERSION=3.11.9`.
-
-4. **Create Web Service**. First build takes ~3 minutes.
-
-Alternatively, since `render.yaml` is in the repo: **New** → **Blueprint** →
-select the repo, and Render reads the config, prompting for each secret.
-
-### 8c. After deploy
-
-**The dashboard has no login**, so a public `https://<name>.onrender.com` URL
-lets anyone send email as you. Put it behind access control (or don't deploy
-it publicly) before sharing the URL with anyone.
-
-Your local `.env` and the Render environment are independent. Change a key in
-one, change it in the other.
+Then `./start.sh`, or `.venv/bin/uvicorn app.main:app --reload --port 8000`.
 
 ---
 
-## 9. Day-to-day use
-
-1. Open the dashboard, click **Run now** (or run the CLI script).
-2. Go to **Review Queue**, read every draft, edit anything that's off.
-3. Approve the good ones, reject the rest.
-4. **Send all approved** — capped by your daily limit.
-5. **Companies** tab shows who's been contacted. `outreach_state` prevents
-   anyone being emailed twice.
-
-Start with a low daily cap (10–15). A brand-new sending pattern of 50 cold
-emails a day is exactly what trips spam filters.
-
----
-
-## 10. Troubleshooting
+## Troubleshooting
 
 | Symptom | Fix |
 |---|---|
-| "Configuration missing" page | It names the missing variable. Set it in `.env` (local) or Render → Environment, then restart. |
-| `access_denied` during `gmail_auth.py` | Your address isn't in **Test users** on the OAuth consent screen (step 5b.8). |
-| No refresh token printed | Google only issues one on first consent. Revoke at [myaccount.google.com/permissions](https://myaccount.google.com/permissions), re-run. |
-| Gmail worked, now `invalid_grant` | Testing-mode refresh tokens die after 7 days. **Publish App** on the consent screen, then re-run `gmail_auth.py`. |
-| Dashboard says Gmail not connected | Normal until step 5 is done. Fetch/enrich/draft all still work. |
-| Wrong resume/framing on an email | Each job is tagged with a resume track (`role_category`). Tune the matching in `scraper/keywords.py` and the profile text in `app/profiles.py`. |
-| 0 jobs fetched | The 6 default boards should always return some — check the Supabase keys are the `service_role` pair. Add company ATS boards with `scripts/add_ats_companies.py` to widen coverage. |
-| Jobs fetched but 0 matched | The filter is deliberately strict (early-career engineering only). Loosen or add terms in `scraper/keywords.py`, then run `python3 -m pytest -q`. |
-| Drafts created but all contacts are `careers@` | Normal for small companies with no named person in enrich.so. Those are role inboxes, still worth sending to, but lower priority. |
-| Render deploy fails on build | Set `PYTHON_VERSION=3.11.9` in Environment. |
-| Render service sleeps mid-run | You're on Free. Upgrade to Starter. |
-
-### Cost per full run (25 new companies)
-
-| Item | Approx |
-|---|---|
-| enrich.so search + reveal | 25 searches, up to 75 reveals |
-| Prospeo (fallback only) | a handful of lookups |
-| DeepSeek drafting | a few cents for 25 drafts |
-| Render | $7/mo flat |
-| Supabase | free tier is plenty |
-
-Fetching jobs is free. Enrichment is the only step that meaningfully spends
-credits — that's why "New companies to enrich" is capped per run.
+| `./setup.sh: Permission denied` | Run `bash setup.sh`, or `chmod +x setup.sh start.sh` once. |
+| "No Python 3.11 or 3.12 found" | Install one (step 1), then run `./setup.sh` again. |
+| "Gmail rejected the App Password" | Check 2-Step Verification is on, create a new app password at [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords), and run `./setup.sh` again. If Google won't let you create one, your Workspace admin has turned them off: use option 2 (Google Cloud) in step 6. |
+| "Gmail's daily sending limit reached" | Gmail caps how much one account sends per day. The batch stops and the rest stay approved; send them tomorrow. Lower the daily send cap in Settings so you stay under it. |
+| "SUPABASE_URL is set but SUPABASE_SERVICE_KEY is empty" (or the other way round) | Storage needs both Supabase values or neither. Fill in the missing one, or run `./setup.sh` and answer N at step 4, which clears the lone value. If it's exported in your shell, remove it from your shell profile. |
+| Dashboard says "Start here: upload your CV in Settings" | No profile yet. Settings -> upload your CV -> check the fields -> **Save**. Nothing is drafted until then. |
+| "Configuration missing" page | It names what's missing. Run `./setup.sh`, or set it in `.env`, then restart `./start.sh`. |
+| A key in `.env` seems to be ignored | The same variable is exported in your shell, and that wins. Setup points this out; remove it from your shell profile or make them match. |
+| Dashboard says Gmail not connected | Normal until step 6 is done. Fetching, finding contacts and drafting still work. |
+| `access_denied` during Google sign-in | Your address isn't a test user and the app isn't published (step 6, option 2, Audience). |
+| Google sending worked, now `invalid_grant` | The app was left in Testing, where sign-ins expire after 7 days. **Publish app** on the Audience page, then run `./setup.sh` again. |
+| No refresh token returned | Google issues one only on first consent. Remove the app at [myaccount.google.com/permissions](https://myaccount.google.com/permissions) and try again. |
+| 0 jobs fetched, or very few | Add company boards with `scripts/add_ats_companies.py` (see First run). With Supabase, check the key is the `service_role` one. |
+| Jobs fetched but 0 matched | The filter is deliberately strict (early-career engineering). Tune `scraper/keywords.py`, then run `.venv/bin/python -m pytest -q`. |
+| Contacts are all `careers@` | Normal for small companies with no named person found. Still worth sending, lower priority. |
 
 ---
 
-## 11. Security notes
+## Optional: deploying to Render
 
-- `.env` and `client_secret.json` are gitignored. Keep them that way.
-- The `service_role` Supabase key bypasses row-level security. Backend only.
-- The Gmail refresh token can send mail as you until revoked
-  ([myaccount.google.com/permissions](https://myaccount.google.com/permissions)).
-- The dashboard has no login — don't expose it on a public URL.
-- Scraped job descriptions are passed to DeepSeek as untrusted data inside
-  explicit delimiters, and the system prompt tells it never to follow
-  instructions found in them. That's a deliberate prompt-injection guard —
-  don't remove it if you edit `drafter.py`.
+The app is meant to run on your own machine. If you do host it, note that the
+dashboard has **no login**: anyone who can reach the URL can send email as
+you, so put it behind access control. On Render, use a paid instance (free
+ones sleep mid-run), keep `--workers 1` (the live log is in memory), set
+`PYTHON_VERSION=3.11.9`, copy every value from `.env` into the Environment
+tab, and use Supabase for storage (the local `data/` folder doesn't survive a
+redeploy). Start command:
+`uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1`.
+
+## Security notes
+
+- `.env`, `client_secret*.json` and `data/` are gitignored and never go into a
+  shared zip. `setup.sh` creates `.env` readable only by you.
+- The Supabase `service_role` key bypasses row-level security: backend only.
+- An app password or Google refresh token can send mail as you until you
+  revoke it at [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords)
+  or [myaccount.google.com/permissions](https://myaccount.google.com/permissions).
+- Nothing is sent without you clicking Approve, and two caps limit volume:
+  the daily send cap in Settings and `MAX_SENDS_PER_RUN` in `.env`.
+- Scraped job text reaches the AI as untrusted data inside explicit
+  delimiters, and the prompt tells it never to follow instructions found
+  there. Keep that guard if you edit `app/drafter.py`.

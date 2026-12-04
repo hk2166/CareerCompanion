@@ -14,7 +14,7 @@
 {% if not gmail_ok %}
 <div class="banner bad">
   Gmail not connected ({{ gmail_detail }}). You can still fetch, enrich, and draft.
-  Sending stays disabled until this is set up. See SETUP.md step 5.
+  Sending stays disabled until this is set up: run <code>./setup.sh</code> (SETUP.md step 6).
 </div>
 {% else %}
 <div class="banner ok">Gmail connected as {{ gmail_detail }}.</div>

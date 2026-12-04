@@ -5,21 +5,34 @@ import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+# CAREER_ENV_FILE points the loader (and scripts/envfile.py) somewhere else;
+# only the tests use it.
+ENV_FILE = Path(os.environ.get("CAREER_ENV_FILE") or ROOT / ".env")
 
 
-def _load_env_file():
-    """Minimal .env loader so `python -m app.main` works locally without
-    extra tooling. On Render the env vars are set in the dashboard and this
-    is a no-op."""
-    env_path = ROOT / ".env"
-    if not env_path.exists():
-        return
-    for line in env_path.read_text().splitlines():
+def parse_env_text(text):
+    """KEY=value lines -> dict. Blank lines and lines starting with # are
+    skipped; the line splits at its first '=', then the key and value lose
+    surrounding whitespace and the value its surrounding quotes. A key that
+    appears twice keeps its first value, as the loader always has."""
+    values = {}
+    for line in text.splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
         key, _, value = line.partition("=")
-        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+        values.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+    return values
+
+
+def _load_env_file():
+    """Minimal .env loader so `python -m app.main` works locally without
+    extra tooling. A variable already exported in the shell wins over .env.
+    On Render the env vars are set in the dashboard and this is a no-op."""
+    if not ENV_FILE.exists():
+        return
+    for key, value in parse_env_text(ENV_FILE.read_text()).items():
+        os.environ.setdefault(key, value)
 
 
 _load_env_file()
@@ -35,9 +48,8 @@ def _require(name):
     val = os.environ.get(name, "").strip()
     if not val:
         raise RuntimeError(
-            f"{name} is not set. Copy .env.example to .env and fill it in "
-            f"(local), or add it under Environment on Render (deployed). "
-            f"See SETUP.md."
+            f"{name} is not set. Run ./setup.sh, or set it in .env by hand "
+            f"(see SETUP.md)."
         )
     return val
 
@@ -120,6 +132,6 @@ def storage_backend():
 def require_supabase():
     if not SUPABASE_URL or not SUPABASE_SERVICE_KEY:
         raise RuntimeError(
-            "SUPABASE_URL and SUPABASE_SERVICE_KEY must be set. See SETUP.md step 3."
+            "SUPABASE_URL and SUPABASE_SERVICE_KEY must be set. See SETUP.md step 4."
         )
     return SUPABASE_URL, SUPABASE_SERVICE_KEY

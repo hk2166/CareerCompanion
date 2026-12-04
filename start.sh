@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Launches the outreach dashboard locally. Run this from anywhere:
-#   ./start.sh
-# Or: bash ~/CareerCompanion/start.sh
+# Starts the CareerCompanion dashboard and opens it in your browser:
 #
-# Safe to run repeatedly -- if the app is already up on this port, it just
-# opens your browser to it instead of starting a second copy.
+#   ./start.sh
+#
+# Run ./setup.sh once before the first start. Safe to run repeatedly: if the
+# app is already up on this port, it just opens your browser to it instead of
+# starting a second copy. PORT=8001 ./start.sh picks another port.
 
 set -euo pipefail
 
@@ -13,43 +14,37 @@ cd "$ROOT"
 
 PORT="${PORT:-8000}"
 URL="http://127.0.0.1:${PORT}"
-PY312="/opt/homebrew/bin/python3.12"
 
-# ── Already running? Just open it. ─────────────────────────────────────────
-if curl -s -o /dev/null -m 1 "${URL}/health" 2>/dev/null; then
-    echo "Already running at ${URL}"
-    open "${URL}" 2>/dev/null || true
-    exit 0
-fi
-
-# ── First run: create the venv ─────────────────────────────────────────────
-if [ ! -d .venv ]; then
-    echo "No .venv found -- creating one (first run only, ~1 min)..."
-    if [ -x "$PY312" ]; then
-        "$PY312" -m venv .venv
+open_browser() {
+    if [ "$(uname -s)" = Darwin ] && command -v open >/dev/null 2>&1; then
+        open "$1"
+    elif command -v xdg-open >/dev/null 2>&1; then
+        xdg-open "$1"
     else
-        echo "  ! /opt/homebrew/bin/python3.12 not found, falling back to python3"
-        echo "    (system python3 may be older -- see SETUP.md step 2)"
-        python3 -m venv .venv
+        return 1
     fi
-    .venv/bin/pip install --quiet --upgrade pip
-    .venv/bin/pip install --quiet -r requirements.txt
-    echo "Done."
-fi
+}
 
-# ── .env must exist ─────────────────────────────────────────────────────────
-if [ ! -f .env ]; then
-    echo "No .env found."
-    echo "Run:  cp .env.example .env"
-    echo "then fill it in -- see SETUP.md."
+# ── Set up yet? ────────────────────────────────────────────────────────────
+if [ ! -x .venv/bin/python ]; then
+    echo "Run ./setup.sh first."
     exit 1
 fi
 
-# ── Keep dependencies current (fast no-op when nothing changed) ────────────
-.venv/bin/pip install --quiet -r requirements.txt
+# ── Already running? Just open it. ─────────────────────────────────────────
+if command -v curl >/dev/null 2>&1 \
+        && curl -s -o /dev/null -m 1 "${URL}/health" 2>/dev/null; then
+    echo "Already running at ${URL}"
+    open_browser "${URL}" >/dev/null 2>&1 || true
+    exit 0
+fi
 
-# ── Launch ───────────────────────────────────────────────────────────────
-echo "Starting outreach pipeline on ${URL} ..."
-( sleep 1.5 && open "${URL}" 2>/dev/null || true ) &
+# ── Keep dependencies current (fast no-op when nothing changed) ────────────
+.venv/bin/python -m pip install --quiet --disable-pip-version-check -r requirements.txt
+
+# ── Launch ─────────────────────────────────────────────────────────────────
+echo "Starting CareerCompanion on ${URL} ..."
+echo "(If no browser opens, go to ${URL} yourself. Ctrl-C stops the app.)"
+( sleep 1.5 && open_browser "${URL}" >/dev/null 2>&1 || true ) &
 
 exec .venv/bin/uvicorn app.main:app --reload --host 127.0.0.1 --port "${PORT}"

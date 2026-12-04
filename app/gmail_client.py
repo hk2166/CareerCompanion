@@ -60,7 +60,7 @@ def _credentials():
     if missing:
         raise RuntimeError(
             f"Gmail is not configured: {', '.join(missing)} missing. "
-            f"Run scripts/gmail_auth.py -- see SETUP.md step 5."
+            f"Run ./setup.sh -- see SETUP.md step 6."
         )
     return Credentials(
         token=None,

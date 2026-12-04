@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
-"""One-time Gmail OAuth consent -> prints a refresh token.
+"""One-time Gmail OAuth consent -> a refresh token (the advanced sending
+route; the default is a Gmail App Password, set up by ./setup.sh).
 
-Run this ONCE on your Mac. It opens a browser, you approve, and it prints a
-refresh token to paste into .env (and later into Render's env vars). The
+Run this ONCE on your own machine. It opens a browser, you approve, and the
 server then refreshes access tokens on its own -- no browser needed again.
 
+    python3 scripts/gmail_auth.py path/to/client_secret.json --write-env
+        saves GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and GOOGLE_REFRESH_TOKEN
+        into .env without printing them (what ./setup.sh runs)
     python3 scripts/gmail_auth.py path/to/client_secret.json
+        prints the three values to paste into .env yourself
 
 Scope is gmail.send only: this can send mail as you and cannot read it.
 """
@@ -16,17 +20,24 @@ from pathlib import Path
 
 from google_auth_oauthlib.flow import InstalledAppFlow
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import envfile  # noqa: E402
+
 SCOPES = ["https://www.googleapis.com/auth/gmail.send"]
 
 
-def main():
-    if len(sys.argv) < 2:
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    write_env = "--write-env" in argv
+    paths = [a for a in argv if a != "--write-env"]
+    if len(paths) != 1:
         print(__doc__)
         print("ERROR: pass the path to the OAuth client JSON you downloaded "
-              "from Google Cloud Console (SETUP.md step 5).")
+              "from Google Cloud Console (SETUP.md step 6).")
         sys.exit(1)
 
-    secrets_path = Path(sys.argv[1]).expanduser()
+    secrets_path = Path(paths[0]).expanduser()
     if not secrets_path.exists():
         print(f"ERROR: {secrets_path} not found.")
         sys.exit(1)
@@ -50,6 +61,15 @@ def main():
               "https://myaccount.google.com/permissions and run this again "
               "-- Google only issues a refresh token on first consent.")
         sys.exit(1)
+
+    if write_env:
+        for key, value in (("GOOGLE_CLIENT_ID", client_id),
+                           ("GOOGLE_CLIENT_SECRET", client_secret),
+                           ("GOOGLE_REFRESH_TOKEN", creds.refresh_token)):
+            envfile.set_value(envfile.ENV_FILE, key, value)
+        print("Saved GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, "
+              "GOOGLE_REFRESH_TOKEN to .env")
+        return
 
     print("\n" + "=" * 68)
     print("Add these to your .env (and to Render's Environment tab):\n")

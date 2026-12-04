@@ -4,40 +4,44 @@ Automated job-search outreach for early-career engineering roles. Fetches
 internship / new-grad / entry-level postings across five tracks — software,
 AI/ML, data, robotics, and startup — finds the CEO / CTO / HR contact at each
 hiring company, tags every job with the **resume track that fits it** and has
-DeepSeek draft a personalized application email from that resume, then sends via
-Gmail **after you approve each one** in a dashboard. State lives in Supabase so
+an AI (Claude, OpenAI or DeepSeek, whichever keys you have) draft a
+personalized application email from your CV, then sends from your Gmail
+**after you approve each one** in a dashboard. Everything runs on your own
+machine; sent history is kept (in local files, or Supabase if you prefer) so
 nobody gets contacted twice.
 
 ```
-fetch jobs → tag role track → find contacts → DeepSeek drafts (right resume) → YOU APPROVE → Gmail sends
+fetch jobs → tag role track → find contacts → AI drafts from your CV → YOU APPROVE → Gmail sends
 ```
 
-**Targeting** is tuned in [`scraper/keywords.py`](scraper/keywords.py) and the
-five candidate profiles live in [`app/profiles.py`](app/profiles.py), generated
-from the resumes in `profile/`. Location scope is controlled by the
-`LOCATION_MODE` env var (`all` by default — tag but never drop).
+**Targeting** is tuned in [`scraper/keywords.py`](scraper/keywords.py); your
+profile comes from the CV you upload in Settings. Location scope is controlled
+by the `LOCATION_MODE` env var (`all` by default — tag but never drop).
 
-**Full setup instructions: [SETUP.md](SETUP.md)** — credentials, running on a
-Mac, and deploying to Render.
+**Full setup guide: [SETUP.md](SETUP.md)** — what each setup step asks for
+and where to get it, the manual fallback, and troubleshooting.
 
 ## Quick start
 
-```bash
-/opt/homebrew/bin/python3.12 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-cp .env.example .env          # then fill it in — see SETUP.md
-.venv/bin/uvicorn app.main:app --reload --port 8000
-```
-
-**After the first setup**, launch it anytime with:
+macOS or Linux. From this folder:
 
 ```bash
-./start.sh
+./setup.sh     # once: Python, packages, AI keys, storage, contacts, Gmail
+./start.sh     # every time: starts the app and opens your browser
 ```
 
-Creates the venv if it's missing, checks `.env` exists, starts the server,
-and opens your browser to it. If it's already running, running it again just
-opens the existing tab instead of starting a second copy.
+Then upload your CV in **Settings** (the dashboard links to it).
+
+`setup.sh` is safe to re-run: finished steps are skipped and values already in
+`.env` are kept. `start.sh` opens the existing tab instead of starting a second
+copy if the app is already running.
+
+**Job boards:** besides the public job feeds, the app polls company job boards
+(Greenhouse, Lever, Ashby, ...) from the `ats_companies` list. The starter list
+that seeds it, `starter/ats_companies.csv`, is **empty for now**, so add the
+companies you want with
+[`scripts/add_ats_companies.py`](scripts/add_ats_companies.py), e.g.
+`.venv/bin/python scripts/add_ats_companies.py greenhouse:stripe lever:ramp`.
 
 ## Resume editor
 
@@ -49,7 +53,7 @@ it on a track, use the arrows to reorder, and write `**bold**` for bold text.
 Once saved (locally, to `profile/resume_saved.json` -- the resume never
 touches Supabase), the edited resume is what gets attached
 to outreach emails, and it's also ground truth for the drafter. Until the first
-save, the original PDFs in `profile/` are used. **Undo last save** restores
+save, the CV you uploaded in Settings is attached. **Undo last save** restores
 the previous version.
 
 ## LinkedIn outreach
@@ -70,9 +74,9 @@ scrape connections → match founders/CXOs → check 1+ yr experience & finished
 - Human-paced input and hard limits: warm-up from 5/day, at most 15/day and
   50/week, Mon-Fri working hours, random gaps, and a full stop on any LinkedIn
   checkpoint or restriction page.
-- Local only: needs `.venv/bin/pip install playwright==1.64.0` and
-  `.venv/bin/python -m playwright install chromium`. Scraped data (`data/`) and
-  the logged-in browser profile (`.linkedin_profile/`) are gitignored.
+- Local only: `./setup.sh` installs it if you say yes at its LinkedIn step
+  (Playwright 1.64.0 and Chromium). Scraped data (`data/`) and the logged-in
+  browser profile (`.linkedin_profile/`) are gitignored.
 
 Docs: **[docs/linkedin-outreach.md](docs/linkedin-outreach.md)** (how it works,
 setup, files) and **[docs/linkedin-safety-rules.md](docs/linkedin-safety-rules.md)**
@@ -81,13 +85,14 @@ User Agreement; these rules lower the risk to your account, they don't remove it
 
 ## Stack
 
-FastAPI (API + server-rendered dashboard, one service) · Supabase (Postgres) ·
-**Claude (`claude-opus-5`) for drafting and CV parsing** via the Anthropic SDK,
-with DeepSeek as fallback when no Anthropic key is set (`app/llm.py`) ·
+FastAPI (API + server-rendered dashboard, one service) · local JSON files
+under `data/db/`, or Supabase (Postgres) when both Supabase variables are set ·
+**Claude, OpenAI and DeepSeek for drafting and CV parsing**, tried in
+`LLM_ORDER` with failover (`app/llm.py`) ·
 `profile/candidate_memory.md` as extra drafting ground truth, with a GitHub-synced
 projects block (`scripts/refresh_memory.py`) · enrich.so + Prospeo for contact
-discovery · Gmail API for sending · Playwright (local only) for LinkedIn ·
-deploys to Render.
+discovery · Gmail (App Password over SMTP, or the Gmail API with Google Cloud
+OAuth) for sending · Playwright (local only) for LinkedIn.
 
 ## Sources
 
@@ -99,7 +104,7 @@ optional newsletter RSS feeds.
 
 ## Safety
 
-Nothing sends without a human clicking Approve. Every DeepSeek draft passes a
+Nothing sends without a human clicking Approve. Every AI draft passes a
 **guard layer** (`app/guard.py`): any number not present in the resume profile
 or job posting, claimed years of experience, placeholder text, invented
 recipient names, and AI-cliché phrasing are caught, retried once with
@@ -118,7 +123,7 @@ before the check existed and marks past sends to dead mailboxes **bounced**.
 Two independent
 caps (`daily_send_cap` in the dashboard, `MAX_SENDS_PER_RUN` in env) limit
 volume, and batch sends are paced 20–45s apart to protect your Gmail
-reputation. Scraped job text is passed to DeepSeek as untrusted data.
+reputation. Scraped job text is passed to the AI as untrusted data.
 
 LinkedIn DMs follow the same rule (nothing sends without approval by default)
 plus their own limits; see [docs/linkedin-safety-rules.md](docs/linkedin-safety-rules.md).

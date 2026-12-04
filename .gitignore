@@ -8,3 +8,4 @@ __pycache__/
 venv/
 .linkedin_profile/
 data/
+.setup-backup/
