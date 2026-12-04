@@ -17,3 +17,12 @@ def isolated_storage(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "SUPABASE_URL", "")
     monkeypatch.setattr(config, "SUPABASE_SERVICE_KEY", "")
     monkeypatch.setattr(store_local, "DB_DIR", tmp_path / "db")
+
+    # No real credentials in any test: keys exported in the shell or kept in
+    # .env must never reach a real service. Tests that need a value set it.
+    for name in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "DEEPSEEK_API_KEY",
+                 "ENRICH_API_KEY", "PROSPEO_API_KEY", "GOOGLE_CLIENT_ID",
+                 "GOOGLE_CLIENT_SECRET", "GOOGLE_REFRESH_TOKEN", "SENDER_EMAIL"):
+        monkeypatch.setattr(config, name, "")
+    monkeypatch.setattr(config, "GMAIL_APP_PASSWORD", "", raising=False)
+    monkeypatch.setattr(config, "LLM_ORDER", ["anthropic", "openai", "deepseek"])

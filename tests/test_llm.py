@@ -11,14 +11,6 @@ from pydantic import BaseModel
 from app import config, llm
 
 
-@pytest.fixture(autouse=True)
-def _no_real_keys(monkeypatch):
-    """A developer's real .env keys must never reach these tests: no network."""
-    for name in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "DEEPSEEK_API_KEY"):
-        monkeypatch.setattr(config, name, "")
-    monkeypatch.setattr(config, "LLM_ORDER", ["anthropic", "openai", "deepseek"])
-
-
 def keys(monkeypatch, anthropic="", openai="", deepseek="", order=None):
     monkeypatch.setattr(config, "ANTHROPIC_API_KEY", anthropic)
     monkeypatch.setattr(config, "OPENAI_API_KEY", openai)
