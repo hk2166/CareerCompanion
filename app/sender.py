@@ -47,7 +47,7 @@ def _resume_attachment(draft):
     track-named file, which would reveal the resume is one of several
     targeted variants."""
     track = (_job(draft) or {}).get("role_category") or "dev"
-    display = f"{profiles.NAME.replace(' ', '_')}_Resume.pdf"
+    display = f"{profiles.candidate_name().replace(' ', '_')}_Resume.pdf"
     data, _ = resume.load()
     return resume.render_track_pdf(track, {**data, "phone": ""}), display
 

@@ -1,3 +1,10 @@
+import os
+from pathlib import Path
+
+# Must be set before any `app` import: the fixture profile is a fictional
+# person, so the suite never depends on whoever owns this checkout.
+os.environ["CAREER_PROFILE_DIR"] = str(Path(__file__).parent / "fixtures" / "profile")
+
 import pytest
 
 from app import config, store_local

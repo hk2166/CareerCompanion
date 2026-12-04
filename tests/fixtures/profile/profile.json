@@ -1,0 +1,38 @@
+{
+  "name": "Asha Verma",
+  "github_username": "asha-builds",
+  "current_employer": "Northwind Labs",
+  "other_employers": [
+    "Brightfield Analytics"
+  ],
+  "tracks": {
+    "dev": {
+      "headline": "dev headline for Asha",
+      "summary": "Asha Verma is a candidate on the dev track. Interning at Northwind Labs; before that, Brightfield Analytics. B.Sc. in Computer Science at Example State University."
+    },
+    "ai_ml": {
+      "headline": "ai_ml headline for Asha",
+      "summary": "Asha Verma is a candidate on the ai_ml track. Interning at Northwind Labs; before that, Brightfield Analytics. B.Sc. in Computer Science at Example State University."
+    },
+    "data": {
+      "headline": "data headline for Asha",
+      "summary": "Asha Verma is a candidate on the data track. Interning at Northwind Labs; before that, Brightfield Analytics. B.Sc. in Computer Science at Example State University."
+    },
+    "robotics": {
+      "headline": "robotics headline for Asha",
+      "summary": "Asha Verma is a candidate on the robotics track. Interning at Northwind Labs; before that, Brightfield Analytics. B.Sc. in Computer Science at Example State University."
+    },
+    "startup": {
+      "headline": "startup headline for Asha",
+      "summary": "Asha Verma is a candidate on the startup track. Interning at Northwind Labs; before that, Brightfield Analytics. B.Sc. in Computer Science at Example State University."
+    }
+  },
+  "resume_files": {
+    "dev": "profile/resumes/Resume-dev.pdf",
+    "ai_ml": "profile/resumes/Resume-ai_ml.pdf",
+    "data": "profile/resumes/Resume-data.pdf",
+    "robotics": "profile/resumes/Resume-robotics.pdf",
+    "startup": "profile/resumes/Resume-startup.pdf"
+  },
+  "private_strings": []
+}

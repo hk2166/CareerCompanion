@@ -9,25 +9,23 @@ the sender attaches, and the track's plain text is given to the drafter so
 emails and the attached resume never disagree.
 
 Storage: local files only, no database. Saves go to
-resume_assets/resume_saved.json, and the version before the last save is kept
+profile/resume_saved.json, and the version before the last save is kept
 in resume_saved.prev.json so one bad save is always recoverable. Until
 something is saved, the seed transcribed from the original PDFs is used --
-resume_assets/resume.json.
+profile/resume.json.
 """
 
 import copy
 import json
 import os
 import re
-from pathlib import Path
 
-from app import profiles
-from app.config import ROOT
+from app import config, profiles
 
-SEED_FILE = Path(ROOT) / "resume_assets" / "resume.json"
-SAVED_FILE = Path(ROOT) / "resume_assets" / "resume_saved.json"
-PREVIOUS_FILE = Path(ROOT) / "resume_assets" / "resume_saved.prev.json"
-TRACKS = list(profiles.RESUME_FILES)  # dev, ai_ml, data, robotics, startup
+SEED_FILE = config.PROFILE_DIR / "resume.json"
+SAVED_FILE = config.PROFILE_DIR / "resume_saved.json"
+PREVIOUS_FILE = config.PROFILE_DIR / "resume_saved.prev.json"
+TRACKS = profiles.TRACKS  # dev, ai_ml, data, robotics, startup
 SECTION_KEYS = ["education", "experience", "projects", "certifications",
                 "skills", "activities"]
 

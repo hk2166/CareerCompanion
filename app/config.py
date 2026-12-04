@@ -25,6 +25,9 @@ def _load_env_file():
 _load_env_file()
 
 # Where the local JSON backend (app/store_local.py) keeps its files.
+# The candidate's own files (profile.json, resume, memory, CV PDFs).
+PROFILE_DIR = Path(os.environ.get("CAREER_PROFILE_DIR") or ROOT / "profile")
+
 DATA_DIR = Path(os.environ.get("CAREER_DATA_DIR") or ROOT / "data")
 
 

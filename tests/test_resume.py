@@ -45,7 +45,7 @@ def test_resolve_follows_track_order(seed):
 def test_every_track_renders(seed, track):
     pdf = resume.render_track_pdf(track, seed)
     pages = PdfReader(io.BytesIO(pdf)).pages
-    assert "Hemant Yadav" in pages[0].extract_text()
+    assert "Asha Verma" in pages[0].extract_text()
     # The original LaTeX resumes are 2 pages. Nested KeepTogethers once
     # pushed every section onto its own page and made it 4.
     assert len(pages) <= 2
@@ -69,7 +69,7 @@ def test_plain_text_mentions_new_project(seed):
 
 @pytest.fixture
 def local_files(monkeypatch, tmp_path):
-    """Point saves at a temp dir so tests never touch resume_assets/."""
+    """Point saves at a temp dir so tests never touch profile/."""
     monkeypatch.setattr(resume, "SAVED_FILE", tmp_path / "saved.json")
     monkeypatch.setattr(resume, "PREVIOUS_FILE", tmp_path / "saved.prev.json")
     return tmp_path
@@ -83,7 +83,7 @@ def test_http_roundtrip(local_files, seed):
     r = client.post("/resume/preview?track=ai_ml", json=seed)
     assert r.status_code == 200 and r.content.startswith(b"%PDF")
 
-    seed["name"] = "Hemant K Yadav"
+    seed["name"] = "Asha K Verma"
     assert client.post("/resume/save", json=seed).json()["ok"]
     assert resume.load() == (resume.normalize(seed), "saved")
     r = client.get("/resume/dev.pdf")
@@ -91,7 +91,7 @@ def test_http_roundtrip(local_files, seed):
 
     seed["name"] = "Changed Again"
     client.post("/resume/save", json=seed)
-    assert client.post("/resume/undo-save").json()["data"]["name"] == "Hemant K Yadav"
+    assert client.post("/resume/undo-save").json()["data"]["name"] == "Asha K Verma"
 
     assert client.post("/resume/preview", json=[1]).status_code == 400
     assert client.get("/resume/nope.pdf").status_code == 404

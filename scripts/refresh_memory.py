@@ -17,7 +17,7 @@ from app import memory  # noqa: E402
 
 
 def main():
-    username = sys.argv[1] if len(sys.argv) > 1 else memory.GITHUB_USERNAME
+    username = sys.argv[1] if len(sys.argv) > 1 else None
     ok, detail = memory.sync_github(username)
     print(("OK: " if ok else "FAILED: ") + detail)
     if ok:

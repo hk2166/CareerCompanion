@@ -150,15 +150,15 @@ def test_wording_copied_from_another_message_is_flagged():
 def test_long_dms_and_employer_names_are_flagged():
     _, soft = outreach._dm_problems("Hi Ann\n\n" + "word " * 60 + "\n\nCall?", _RULES)
     assert any("keep it under" in p for p in soft)
-    _, soft = outreach._dm_problems("Hi Ann\n\nI'm at InboxKit.\n\nCall?", _RULES)
-    assert any("InboxKit" in p for p in soft)
+    _, soft = outreach._dm_problems("Hi Ann\n\nI'm at Northwind Labs.\n\nCall?", _RULES)
+    assert any("Northwind Labs" in p for p in soft)
 
 
 def test_one_draft_per_company_and_never_own_employer(tmp_out, monkeypatch):
     li.save([_row("a", "Co-founder & CEO Kipps.AI | 40 under 40", "Aditi A"),
              _row("b", "CMO and Co-Founder at Kipps.AI", "Nishit N"),
              _row("c", "Founder at Other", "Cat C"),
-             _row("d", "Co-Founder @ Inboxkit ($18M+ ARR)", "Dev D")], li.DEFAULT_ROLES)
+             _row("d", "Co-Founder @ Northwind Labs ($18M+ ARR)", "Dev D")], li.DEFAULT_ROLES)
     monkeypatch.setattr(outreach, "draft_dm", lambda row, settings, recent: (f"Hi {row['name']}", ""))
     monkeypatch.setattr(outreach.store, "get_settings", lambda: {})
     outreach.draft_messages(limit=10, log=lambda m: None)

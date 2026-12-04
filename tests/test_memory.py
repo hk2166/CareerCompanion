@@ -1,7 +1,10 @@
 """Candidate memory: loading, and the GitHub-sync marker surgery -- the sync
 must only ever rewrite the block between the markers."""
 
+import pytest
+
 from app import memory
+from app.config import ROOT
 
 
 FAKE_REPOS = [
@@ -75,8 +78,13 @@ def test_load_memory_missing_file(tmp_path, monkeypatch):
     assert memory.load_memory() == ""
 
 
-def test_real_memory_file_exists_and_loads():
-    # The repo's actual memory file must exist and contain the GitHub block.
+def test_profile_memory_file_loads():
     text = memory.load_memory()
-    assert "Hemant" in text
-    assert "github.com/hk2166" in text
+    assert "Asha" in text
+
+
+def test_owner_memory_file_loads():
+    path = ROOT / "profile" / "candidate_memory.md"
+    if not path.exists():
+        pytest.skip("no owner profile in this checkout")
+    assert memory.load_memory(max_chars=100000).strip()

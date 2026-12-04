@@ -2,7 +2,7 @@
 that the drafter reads on every email, plus a GitHub sync that keeps a
 projects section fresh automatically.
 
-The file is candidate_memory.md at the repo root. Edit it freely -- add
+The file is candidate_memory.md in the profile folder. Edit it freely -- add
 achievements, preferences, new links; the drafter treats it as ground truth
 (its facts and numbers are allowed by the guard). Only the block between the
 github-projects markers is machine-owned: sync_github() rewrites that block
@@ -12,14 +12,12 @@ Refresh from the CLI:  python3 scripts/refresh_memory.py
 """
 
 from datetime import datetime, timezone
-from pathlib import Path
 
 import requests
 
-from app.config import ROOT
+from app import config, profiles
 
-MEMORY_FILE = Path(ROOT) / "candidate_memory.md"
-GITHUB_USERNAME = "hk2166"
+MEMORY_FILE = config.PROFILE_DIR / "candidate_memory.md"
 
 _GH_START = "<!-- github-projects:start -->"
 _GH_END = "<!-- github-projects:end -->"
@@ -67,10 +65,14 @@ def _format_projects(repos, limit):
     return lines
 
 
-def sync_github(username=GITHUB_USERNAME, limit=20):
+def sync_github(username=None, limit=20):
     """Rewrite the github-projects block in the memory file from the live
     GitHub API. Returns (ok, detail). Never touches text outside the markers;
-    appends a fresh section if the markers are missing."""
+    appends a fresh section if the markers are missing. With no username given,
+    uses the one in profile.json; if there is none, does nothing."""
+    username = username or profiles.github_username()
+    if not username:
+        return False, "No GitHub username is set (add one to profile.json)."
     try:
         repos = _fetch_repos(username)
     except Exception as e:

@@ -315,7 +315,7 @@ def _dm_problems(message, rules, recent=()):
     found = [p for p in DM_BANNED if p in low]
     if found:
         soft.append("phrases that read templated: " + "; ".join(f"'{p}'" for p in found[:4]))
-    named = [e for e in profiles.ALL_EMPLOYERS if e.lower() in low]
+    named = [e for e in profiles.employers() if e.lower() in low]
     if named:
         soft.append(f"mentions {', '.join(named)}: leave employers out of DMs")
     mine = _shingles(message)
@@ -342,7 +342,7 @@ def draft_dm(row, settings=None, recent=()):
                         profile["headline"], memory_text, row["company_guess"], row["name"]])
     # No sign-off in a chat, so the email guard's sign-off rule is switched off.
     rules = dict(source_text=f"{common}\n{row['headline']}", candidate_first_name="",
-                 contact_first_name=first, employers=profiles.ALL_EMPLOYERS,
+                 contact_first_name=first, employers=profiles.employers(),
                  known_urls=known_urls, phone=phone, posting=row["headline"],
                  common_text=common)
 
@@ -443,7 +443,7 @@ def draft_messages(*, limit=20, role=None, log=print, stop=None):
     queue = load_queue()
     taken = {_company_key(i["company"]) for i in queue.values()
              if i["status"] != "skipped" and i["company"]}
-    taken |= {_company_key(e) for e in profiles.ALL_EMPLOYERS}
+    taken |= {_company_key(e) for e in profiles.employers()}
     candidates = [r for r in li.load_rows() if r["role_match"] and r["profile_url"] not in queue
                   and (not role or r["role_match"] == role) and _qualified(r, cfg)]
     candidates.sort(key=lambda r: ROLE_ORDER.get(r["role_match"], 99))

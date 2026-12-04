@@ -181,7 +181,7 @@ def draft_email(*, contact, company, job, settings):
     contact_first = ((contact.get("full_name") or "").split() or [""])[0]
     rules = dict(source_text=source_text, candidate_first_name=candidate_first,
                  contact_first_name=contact_first,
-                 employers=profiles.ALL_EMPLOYERS, known_urls=known_urls,
+                 employers=profiles.employers(), known_urls=known_urls,
                  phone=phone, posting=posting, common_text=common_text)
 
     messages = [

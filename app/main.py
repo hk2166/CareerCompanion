@@ -120,7 +120,7 @@ def drafts_page(request: Request, status_filter: str = "pending_review",
         "counts": store.count_drafts_by_status(),
         "track_counts": store.count_drafts_by_track(),
         "track_labels": profiles.TRACK_LABELS,
-        "resume_files": profiles.RESUME_FILES,
+        "resume_files": profiles.resume_files(),
         "bulk_approved": approved,
     })
 
@@ -257,7 +257,7 @@ def resume_download(request: Request, track: str):
     """The saved resume for one track -- exactly what gets attached."""
     if track not in resume.TRACKS:
         raise HTTPException(status_code=404)
-    name = f"{profiles.NAME.replace(' ', '_')}_Resume_{track}.pdf"
+    name = f"{profiles.candidate_name().replace(' ', '_')}_Resume_{track}.pdf"
     return _pdf_response(resume.render_track_pdf(track), name, download=True)
 
 

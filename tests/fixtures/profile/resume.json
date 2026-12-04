@@ -1,0 +1,229 @@
+{
+  "name": "Asha Verma",
+  "phone": "+1 555 010 0199",
+  "email": "asha@example.com",
+  "links": [
+    {
+      "label": "LinkedIn",
+      "url": "https://linkedin.example.com/in/asha"
+    },
+    {
+      "label": "Github",
+      "url": "https://github.example.com/asha-builds"
+    }
+  ],
+  "summaries": {
+    "dev": "Software engineer who enjoys building reliable backend services and small tools.",
+    "ai_ml": "ML engineer interested in applying vision and language models to practical problems.",
+    "data": "Data analyst who turns messy datasets into clear decisions.",
+    "robotics": "Engineer building perception software for small robots.",
+    "startup": "Builder who ships products quickly and owns them end to end."
+  },
+  "education": [
+    {
+      "id": "edu-main",
+      "degree": "**Bachelor of Science** (Computer Science)",
+      "dates": "2020 - 2024",
+      "school": "Example State University",
+      "location": "Springfield",
+      "grade": "3.8/4.0"
+    }
+  ],
+  "experience": [
+    {
+      "id": "exp-northwind",
+      "title": "Software Engineer",
+      "dates": "Jan 2026 - Present",
+      "org": "Northwind Labs",
+      "location": "Remote",
+      "bullets": [
+        "Built internal tooling for a logistics analytics platform.",
+        "Improved API response times by **30%** with caching."
+      ]
+    },
+    {
+      "id": "exp-brightfield",
+      "title": "Data Intern",
+      "dates": "Jun 2025 - Dec 2025",
+      "org": "Brightfield Analytics",
+      "location": "Remote",
+      "bullets": [
+        "Cleaned and modelled survey data in Python and SQL.",
+        "Built weekly dashboards for the sales team."
+      ]
+    }
+  ],
+  "projects": [
+    {
+      "id": "proj-routeplan",
+      "name": "RoutePlanner",
+      "links": [
+        {
+          "label": "Github",
+          "url": "https://github.example.com/asha-builds/routeplanner"
+        }
+      ],
+      "date": "March 2026",
+      "bullets": [
+        "**Tech:** Python, FastAPI, PostgreSQL",
+        "**Features:** Plans delivery routes for small fleets with a simple web UI."
+      ]
+    },
+    {
+      "id": "proj-leafscan",
+      "name": "LeafScan",
+      "links": [],
+      "date": "Nov 2025",
+      "bullets": [
+        "**Tech:** PyTorch, OpenCV",
+        "**Outcomes:** Classifier reaching **92%** accuracy on a public plant dataset."
+      ]
+    }
+  ],
+  "certifications": [
+    {
+      "id": "cert-sql",
+      "title": "SQL Fundamentals",
+      "issuer": "Example Academy",
+      "url": "https://certs.example.com/sql-1234",
+      "date": "May 2025",
+      "description": "Course on relational databases and query design."
+    }
+  ],
+  "skills": [
+    {
+      "id": "skill-languages",
+      "category": "Languages",
+      "items": "Python, SQL, TypeScript"
+    },
+    {
+      "id": "skill-tools",
+      "category": "Tools",
+      "items": "Docker, Git, PostgreSQL"
+    }
+  ],
+  "activities": [
+    {
+      "id": "act-meetup",
+      "text": "Organised a monthly **developer meetup** with 40 regular attendees.",
+      "detail": ""
+    }
+  ],
+  "tracks": {
+    "dev": {
+      "education": [
+        "edu-main"
+      ],
+      "experience": [
+        "exp-northwind",
+        "exp-brightfield"
+      ],
+      "projects": [
+        "proj-routeplan",
+        "proj-leafscan"
+      ],
+      "certifications": [
+        "cert-sql"
+      ],
+      "skills": [
+        "skill-languages",
+        "skill-tools"
+      ],
+      "activities": [
+        "act-meetup"
+      ]
+    },
+    "ai_ml": {
+      "education": [
+        "edu-main"
+      ],
+      "experience": [
+        "exp-northwind",
+        "exp-brightfield"
+      ],
+      "projects": [
+        "proj-routeplan",
+        "proj-leafscan"
+      ],
+      "certifications": [
+        "cert-sql"
+      ],
+      "skills": [
+        "skill-languages",
+        "skill-tools"
+      ],
+      "activities": [
+        "act-meetup"
+      ]
+    },
+    "data": {
+      "education": [
+        "edu-main"
+      ],
+      "experience": [
+        "exp-northwind",
+        "exp-brightfield"
+      ],
+      "projects": [
+        "proj-routeplan",
+        "proj-leafscan"
+      ],
+      "certifications": [
+        "cert-sql"
+      ],
+      "skills": [
+        "skill-languages",
+        "skill-tools"
+      ],
+      "activities": [
+        "act-meetup"
+      ]
+    },
+    "robotics": {
+      "education": [
+        "edu-main"
+      ],
+      "experience": [
+        "exp-northwind",
+        "exp-brightfield"
+      ],
+      "projects": [
+        "proj-routeplan",
+        "proj-leafscan"
+      ],
+      "certifications": [
+        "cert-sql"
+      ],
+      "skills": [
+        "skill-languages",
+        "skill-tools"
+      ],
+      "activities": [
+        "act-meetup"
+      ]
+    },
+    "startup": {
+      "education": [
+        "edu-main"
+      ],
+      "experience": [
+        "exp-northwind",
+        "exp-brightfield"
+      ],
+      "projects": [
+        "proj-routeplan",
+        "proj-leafscan"
+      ],
+      "certifications": [
+        "cert-sql"
+      ],
+      "skills": [
+        "skill-languages",
+        "skill-tools"
+      ],
+      "activities": [
+        "act-meetup"
+      ]
+    }
+  }
+}

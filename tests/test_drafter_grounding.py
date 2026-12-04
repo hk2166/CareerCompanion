@@ -11,10 +11,10 @@ POSTING = (
     "with dispatchers, shippers and carriers to cut spoiled loads."
 )
 TEMPLATE = ("Hi Jo,\n\nI'm applying for the Software Engineer Intern role at "
-            "Frostline. I've attached my resume and would love to chat.\n\nHemant")
+            "Frostline. I've attached my resume and would love to chat.\n\nAsha")
 GROUNDED = ("Hi Jo,\n\nI'm applying for the Software Engineer Intern role at "
             "Frostline. The reefer anomaly alerts for dispatchers caught my eye. "
-            "I've attached my resume and would love to chat.\n\nHemant")
+            "I've attached my resume and would love to chat.\n\nAsha")
 
 
 def test_template_draft_is_retried_with_grounding_feedback(monkeypatch):

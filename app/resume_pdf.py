@@ -1,5 +1,5 @@
 """Renders the structured resume (app/resume.py) to a PDF that reproduces the
-original LaTeX template in resume_assets/: Computer Modern type, bold
+original LaTeX template in profile/: Computer Modern type, bold
 uppercase section headings over a hairline rule, bold title / right-aligned
 date rows, italic locations, boxed hyperlinks.
 
@@ -24,10 +24,10 @@ from reportlab.platypus import (BaseDocTemplate, Flowable, Frame, KeepTogether,
                                 PageTemplate, Paragraph, Spacer, Table,
                                 TableStyle)
 
-from app.config import ROOT
+from app import config
 
 FONT_DIR = Path(__file__).resolve().parent / "resume_fonts"
-LOGO_FILE = Path(ROOT) / "resume_assets" / "logos.png"
+LOGO_FILE = config.PROFILE_DIR / "logos.png"
 
 MARGIN = 24.5
 BODY_SIZE = 9
