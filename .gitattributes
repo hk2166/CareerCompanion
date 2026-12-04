@@ -3,3 +3,7 @@
 /docs/superpowers/** export-ignore
 /.vscode/** export-ignore
 /render.yaml export-ignore
+/profile export-ignore
+/clientscout export-ignore
+/docs/superpowers export-ignore
+/.vscode export-ignore
