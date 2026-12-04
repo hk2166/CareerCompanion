@@ -24,6 +24,9 @@ def _load_env_file():
 
 _load_env_file()
 
+# Where the local JSON backend (app/store_local.py) keeps its files.
+DATA_DIR = Path(os.environ.get("CAREER_DATA_DIR") or ROOT / "data")
+
 
 def _require(name):
     val = os.environ.get(name, "").strip()
