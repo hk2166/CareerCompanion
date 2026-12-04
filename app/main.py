@@ -4,28 +4,20 @@ There is no login. This app can send email as you, so keep it bound to
 127.0.0.1 (start.sh does) rather than exposing it on a public URL.
 """
 
-import asyncio
-import importlib.util
 import threading
 import traceback
-from collections import Counter
-from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote, urlparse
 
 import httpx
 from fastapi import FastAPI, Request, Form, File, UploadFile, HTTPException
-from fastapi.responses import (HTMLResponse, RedirectResponse, JSONResponse, Response,
-                               FileResponse)
+from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse, Response
 from fastapi.templating import Jinja2Templates
 from postgrest.exceptions import APIError
 
 from app import (config, store, sender, gmail_client, cv_parser, profiles, llm,
                  resume, export)
 from app.pipeline import run_pipeline
-from app import linkedin_outreach as outreach
-from scraper import linkedin_browser as lb
-from scraper import linkedin_scraper as linkedin
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -104,10 +96,6 @@ _run_lock = threading.Lock()
 # batch takes many minutes -- it must not run inside a request).
 _send_state = {"running": False, "log": [], "summary": None}
 
-# LinkedIn connect / scrape. One at a time: Chromium locks its profile folder.
-_li_state = {"running": False, "action": None, "log": [], "error": None}
-_li_stop = threading.Event()
-
 
 # ── Dashboard ─────────────────────────────────────────────────────────────
 
@@ -120,8 +108,6 @@ def dashboard(request: Request):
         gmail_ok, gmail_detail = gmail_client.check_connection()
 
     return templates.TemplateResponse(request, "dashboard.html", {"counts": counts,
-        "li": _li_counts(linkedin.load_rows(), outreach.load_queue()),
-        "li_connected": lb.session_status()["connected"],
         "pending": counts.get("pending_review", 0),
         "approved": counts.get("approved", 0),
         "sent": counts.get("sent", 0),
@@ -425,216 +411,6 @@ def run_status(request: Request):
         "summary": _run_state["summary"],
         "error": _run_state["error"],
     })
-
-
-# ── LinkedIn ──────────────────────────────────────────────────────────────
-
-_LI_TABS = ("draft", "approved", "sent", "failed", "skipped")
-
-
-def _background_linkedin(job):
-    def log(m):
-        _li_state["log"].append(str(m))
-    try:
-        job(log)
-    except Exception as e:
-        _li_state["error"] = (str(e).splitlines() or [type(e).__name__])[0]
-        log(traceback.format_exc()[-1500:])
-    finally:
-        _li_state["running"] = False
-        lb.status("")
-
-
-def _start_linkedin(action, job):
-    with _run_lock:
-        if _li_state["running"]:
-            return
-        _li_stop.clear()
-        _li_state.update(running=True, action=action, log=[], error=None)
-    threading.Thread(target=_background_linkedin, args=(job,), daemon=True).start()
-
-
-def _li_counts(rows, queue):
-    matched = [r for r in rows if r["role_match"]]
-    by_status = Counter(i["status"] for i in queue.values())
-    return {
-        "total": len(rows), "matched": len(matched),
-        "emails": sum(1 for r in matched if r.get("email")),
-        "checked": sum(1 for r in matched if r.get("checked_at")),
-        "qualified": sum(1 for r in matched if r.get("eligible") == "yes"),
-        "email_checked": sum(1 for r in matched if r.get("email_status")),
-        "drafted": len(queue), "sent_today": outreach.limits(queue)["sent_today"],
-        **{s: by_status[s] for s in _LI_TABS},
-    }
-
-
-def _li_back(tab):
-    return RedirectResponse(f"/linkedin?tab={tab if tab in _LI_TABS else 'draft'}#queue",
-                            status_code=303)
-
-
-@app.get("/linkedin", response_class=HTMLResponse)
-def linkedin_page(request: Request, role: str = "", tab: str = "draft"):
-    rows = linkedin.load_rows()
-    queue = outreach.load_queue()
-    by_url = {r["profile_url"]: r for r in rows}
-    matched = [r for r in rows if r["role_match"]]
-    tab = tab if tab in _LI_TABS else "draft"
-    items = [{**i, "email": by_url.get(i["profile_url"], {}).get("email", ""),
-              "parts": outreach.parts(i["message"]),
-              "override": i.get("blocked_by", "")}
-             for i in queue.values() if i["status"] == tab]
-    items.sort(key=lambda i: i.get("sent_at") or i.get("approved_at") or i["drafted_at"],
-               reverse=tab in ("sent", "failed"))
-    updated = None
-    if linkedin.OUT_CSV.exists():
-        updated = datetime.fromtimestamp(linkedin.OUT_CSV.stat().st_mtime).strftime("%b %d, %H:%M")
-    return templates.TemplateResponse(request, "linkedin.html", {
-        "c": _li_counts(rows, queue),
-        "by_role": Counter(r["role_match"] for r in matched).most_common(),
-        "shown": [r for r in matched if not role or r["role_match"] == role],
-        "not_contacted": sum(1 for r in matched if r["profile_url"] not in queue
-                             and (not role or r["role_match"] == role)),
-        "role": role, "tab": tab, "items": items, "updated": updated,
-        "session": lb.session_status(),
-        "li_state": _li_state,
-        "settings": outreach.load_settings(),
-        "lim": outreach.limits(queue),
-        # Scraping and sending drive a visible browser on this machine; Render has neither.
-        "ready": importlib.util.find_spec("playwright") is not None,
-    })
-
-
-@app.post("/linkedin/connect")
-def linkedin_connect(request: Request):
-    _start_linkedin("connect", lambda log: asyncio.run(linkedin.scrape(login_only=True, log=log)))
-    return RedirectResponse("/linkedin", status_code=303)
-
-
-@app.post("/linkedin/scrape")
-def linkedin_scrape(request: Request):
-    _start_linkedin("scrape", lambda log: asyncio.run(
-        linkedin.scrape(login_only=False, log=log, stop=_li_stop)))
-    return RedirectResponse("/linkedin", status_code=303)
-
-
-@app.post("/linkedin/emails")
-def linkedin_emails(request: Request, limit: int = Form(0)):
-    _start_linkedin("emails", lambda log: outreach.find_emails(
-        limit=limit or None, log=log, stop=_li_stop))
-    return RedirectResponse("/linkedin", status_code=303)
-
-
-@app.post("/linkedin/check")
-def linkedin_check(request: Request, limit: int = Form(30), role: str = Form("")):
-    _start_linkedin("check", lambda log: asyncio.run(outreach.check_profiles(
-        limit=max(1, min(limit, 100)), role=role or None, log=log, stop=_li_stop)))
-    return RedirectResponse("/linkedin", status_code=303)
-
-
-@app.post("/linkedin/drafts")
-def linkedin_drafts(request: Request, limit: int = Form(20)):
-    _start_linkedin("drafts", lambda log: outreach.draft_messages(
-        limit=max(1, min(limit, 200)), log=log, stop=_li_stop))
-    return RedirectResponse("/linkedin", status_code=303)
-
-
-@app.post("/linkedin/outreach")
-def linkedin_outreach_start(request: Request, role: str = Form("")):
-    _start_linkedin("outreach", lambda log: outreach.start_outreach(
-        role=role or None, log=log, stop=_li_stop))
-    return RedirectResponse("/linkedin", status_code=303)
-
-
-@app.post("/linkedin/send")
-def linkedin_send(request: Request):
-    _start_linkedin("send", lambda log: asyncio.run(
-        outreach.send_approved(log=log, stop=_li_stop)))
-    return RedirectResponse("/linkedin", status_code=303)
-
-
-@app.post("/linkedin/stop")
-def linkedin_stop(request: Request):
-    _li_stop.set()
-    return RedirectResponse("/linkedin", status_code=303)
-
-
-@app.post("/linkedin/messages/approve")
-def linkedin_approve(request: Request, url: str = Form(...), message: str = Form(...),
-                     override: str = Form(""), back: str = Form("draft")):
-    if message.strip():
-        outreach.approve(url, message, override=override)
-    return _li_back(back)
-
-
-@app.post("/linkedin/messages/approve-all")
-def linkedin_approve_all(request: Request):
-    outreach.approve_clean_drafts()
-    return _li_back("approved")
-
-
-@app.post("/linkedin/messages/status")
-def linkedin_set_status(request: Request, url: str = Form(...), to: str = Form(...),
-                        back: str = Form("draft")):
-    if to in ("draft", "skipped"):
-        outreach.update(url, status=to, approved_at=None)
-    return _li_back(back)
-
-
-@app.post("/linkedin/settings")
-def linkedin_settings(request: Request, daily_cap: int = Form(...), weekly_cap: int = Form(...),
-                      gap_min: int = Form(...), gap_max: int = Form(...),
-                      hours_start: int = Form(...), hours_end: int = Form(...),
-                      weekdays_only: str = Form(""), warmup: str = Form(""),
-                      review_first: str = Form(""), require_experience: str = Form(""),
-                      min_exp_months: int = Form(12), check_cap: int = Form(40)):
-    # Unchecked boxes are absent from the form, so absent means off.
-    outreach.save_settings(daily_cap=daily_cap, weekly_cap=weekly_cap, gap_min=gap_min,
-                           gap_max=gap_max, hours_start=hours_start, hours_end=hours_end,
-                           weekdays_only=weekdays_only == "on", warmup=warmup == "on",
-                           review_first=review_first == "on",
-                           require_experience=require_experience == "on",
-                           min_exp_months=min_exp_months, check_cap=check_cap)
-    return RedirectResponse("/linkedin#safety", status_code=303)
-
-
-@app.get("/linkedin/status")
-def linkedin_status(request: Request):
-    return JSONResponse({
-        "running": _li_state["running"],
-        "action": _li_state["action"],
-        "log": _li_state["log"][-40:],
-        "error": _li_state["error"],
-        "connected": lb.session_status()["connected"],
-        **_li_counts(linkedin.load_rows(), outreach.load_queue()),
-    })
-
-
-@app.get("/linkedin/live")
-def linkedin_live(request: Request):
-    live = lb.LIVE
-    return JSONResponse({
-        **{k: live[k] for k in ("active", "seq", "w", "h", "x", "y", "clicks", "label")},
-        "has_frame": live["frame"] is not None,
-        "running": _li_state["running"], "action": _li_state["action"],
-        "error": _li_state["error"], "log": _li_state["log"][-14:],
-    })
-
-
-@app.get("/linkedin/frame.jpg")
-def linkedin_frame(request: Request):
-    frame = lb.LIVE["frame"]
-    if not frame:
-        return Response(status_code=204)
-    return Response(frame, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
-
-
-@app.get("/linkedin/connections.csv")
-def linkedin_csv(request: Request):
-    if not linkedin.OUT_CSV.exists():
-        raise HTTPException(404, "Nothing scraped yet")
-    return FileResponse(linkedin.OUT_CSV, media_type="text/csv",
-                        filename="linkedin_connections.csv")
 
 
 # ── Health ────────────────────────────────────────────────────────────────

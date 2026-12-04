@@ -149,16 +149,6 @@ def test_attachment_name_falls_back_to_resume_name(fresh, monkeypatch):
     assert name == "Resume_Name_Resume.pdf"
 
 
-def test_linkedin_drafting_skipped_without_profile(fresh, monkeypatch):
-    from app import linkedin_outreach as outreach
-    monkeypatch.setattr(store, "get_settings", lambda: {})
-    monkeypatch.setattr(outreach, "load_queue",
-                        lambda: (_ for _ in ()).throw(AssertionError("must not draft")))
-    logs = []
-    assert outreach.draft_messages(log=logs.append) is None
-    assert any("profile" in m for m in logs)
-
-
 def test_settings_page_marks_required_fields_without_profile(fresh):
     from fastapi.testclient import TestClient
     from app import main

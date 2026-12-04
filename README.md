@@ -56,33 +56,6 @@ to outreach emails, and it's also ground truth for the drafter. Until the first
 save, the CV you uploaded in Settings is attached. **Undo last save** restores
 the previous version.
 
-## LinkedIn outreach
-
-The **LinkedIn** page reaches founders and CXOs among your own 1st-degree
-connections, through a real Chromium window on your machine whose screen is
-streamed live into the dashboard:
-
-```
-scrape connections → match founders/CXOs → check 1+ yr experience & finished degree
-  → find emails (enrich.so) → draft short DMs → YOU APPROVE → sent as chat bubbles, slowly
-```
-
-- Matches by headline, one person per company, never your own employers; only
-  people whose profile shows a finished degree and 12+ months of real work.
-- DMs are about 40 words, sent as three bubbles (greeting, one line, one
-  question), checked by the same guard as the emails, with per-part history.
-- Human-paced input and hard limits: warm-up from 5/day, at most 15/day and
-  50/week, Mon-Fri working hours, random gaps, and a full stop on any LinkedIn
-  checkpoint or restriction page.
-- Local only: `./setup.sh` installs it if you say yes at its LinkedIn step
-  (Playwright 1.64.0 and Chromium). Scraped data (`data/`) and the logged-in
-  browser profile (`.linkedin_profile/`) are gitignored.
-
-Docs: **[docs/linkedin-outreach.md](docs/linkedin-outreach.md)** (how it works,
-setup, files) and **[docs/linkedin-safety-rules.md](docs/linkedin-safety-rules.md)**
-(the account-safety rules, written to share). Automating LinkedIn is against its
-User Agreement; these rules lower the risk to your account, they don't remove it.
-
 ## Stack
 
 FastAPI (API + server-rendered dashboard, one service) · local JSON files
@@ -92,7 +65,7 @@ under `data/db/`, or Supabase (Postgres) when both Supabase variables are set ·
 `profile/candidate_memory.md` as extra drafting ground truth, with a GitHub-synced
 projects block (`scripts/refresh_memory.py`) · enrich.so + Prospeo for contact
 discovery · Gmail (App Password over SMTP, or the Gmail API with Google Cloud
-OAuth) for sending · Playwright (local only) for LinkedIn.
+OAuth) for sending.
 
 ## Sources
 
@@ -124,9 +97,6 @@ Two independent
 caps (`daily_send_cap` in the dashboard, `MAX_SENDS_PER_RUN` in env) limit
 volume, and batch sends are paced 20–45s apart to protect your Gmail
 reputation. Scraped job text is passed to the AI as untrusted data.
-
-LinkedIn DMs follow the same rule (nothing sends without approval by default)
-plus their own limits; see [docs/linkedin-safety-rules.md](docs/linkedin-safety-rules.md).
 
 ## Sharing a copy
 

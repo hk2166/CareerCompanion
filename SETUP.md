@@ -40,8 +40,7 @@ halfway, or press Ctrl-C, run it again to pick up where you left off.
 If you used CareerCompanion before, drag the old folder into the Terminal
 window and press Enter. It copies `.env` (your keys), `data/` (jobs, contacts
 and **sent history**, so nobody is emailed twice), `profile/` (your CV and
-saved resume), any `client_secret*.json` and `.linkedin_profile/` (the
-logged-in LinkedIn browser). If one of those already exists here, it asks
+saved resume), and any `client_secret*.json`. If one of those already exists here, it asks
 **Replace yours? [y/N]**; when you say yes, yours is moved to
 `.setup-backup/<date>/` rather than deleted.
 
@@ -158,13 +157,6 @@ it can send as you and can't read your mail.
 
 When all three `GOOGLE_*` values are set they're used instead of an app
 password.
-
-### Step 7: LinkedIn (optional)
-
-*"[y/N]"*. The LinkedIn page messages founders among your own connections
-through a real browser on your machine. Saying yes installs Playwright and
-Chromium (about 150 MB). See [docs/linkedin-outreach.md](docs/linkedin-outreach.md)
-and [docs/linkedin-safety-rules.md](docs/linkedin-safety-rules.md).
 
 ---
 

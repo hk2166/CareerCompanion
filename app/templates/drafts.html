@@ -101,7 +101,6 @@ pollSend();
       <div class="muted" style="font-size:13px; margin-top:5px">
         {{ d.contact_name or '(no name)' }}{% if d.contact_title %}, {{ d.contact_title }}{% endif %}
         &middot; {{ d.contact_email }}
-        {% if d.linkedin_url %}&middot; <a href="{{ d.linkedin_url }}" target="_blank" rel="noopener">LinkedIn</a>{% endif %}
       </div>
       {% if d.job_title %}
       <div class="muted" style="font-size:13px">

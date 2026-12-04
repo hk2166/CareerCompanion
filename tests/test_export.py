@@ -18,7 +18,7 @@ def _fake_store(monkeypatch):
     ])
     monkeypatch.setattr(store, "all_contacts", lambda: [
         {"company_id": 1, "full_name": "Jo Park", "title": "CTO", "persona": "cto",
-         "email": "jo@acme.com", "verified": True, "linkedin_url": ""},
+         "email": "jo@acme.com", "verified": True},
     ])
     monkeypatch.setattr(store, "all_jobs", lambda: [
         {"company_id": 1, "title": "ML Intern", "location": "Remote",

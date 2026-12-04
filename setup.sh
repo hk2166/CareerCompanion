@@ -3,8 +3,8 @@
 #
 #   ./setup.sh
 #
-# It walks through eight short steps: an older copy to import, Python, the
-# packages, AI keys, storage, contacts, Gmail and (optionally) LinkedIn.
+# It walks through seven short steps: an older copy to import, Python, the
+# packages, AI keys, storage, contacts and Gmail.
 # Safe to re-run: anything already done is skipped, and a value already in
 # .env is never overwritten (edit .env to change one). Setup only clears a
 # placeholder, a lone Supabase value or leftover OAuth values, on purpose.
@@ -32,7 +32,7 @@ say() { printf '%s\n' "$*"; }
 warn() { printf '  ! %s\n' "$*"; }
 
 header() {
-  printf '\n== [%s/7] %s ==\n' "$1" "$2"
+  printf '\n== [%s/6] %s ==\n' "$1" "$2"
 }
 
 # trim TEXT: prints TEXT without leading or trailing whitespace.
@@ -313,8 +313,7 @@ step_import() {
     [ -f "$f" ] || continue
     import_item "$old" "$(basename "$f")" && found=1
   done
-  import_item "$old" .linkedin_profile && found=1
-  [ -n "$found" ] || say "  Nothing to bring over in $old (no .env, data, profile, client_secret*.json or .linkedin_profile)."
+  [ -n "$found" ] || say "  Nothing to bring over in $old (no .env, data, profile or client_secret*.json)."
 }
 
 # ── Step 1: Python ─────────────────────────────────────────────────────────
@@ -787,34 +786,6 @@ step_gmail() {
   return 0
 }
 
-# ── Step 7: LinkedIn (optional) ────────────────────────────────────────────
-
-step_linkedin() {
-  header 7 "LinkedIn (optional)"
-  if "$VENV_PY" -c 'import playwright' >/dev/null 2>&1 </dev/null; then
-    say "  Playwright is installed; checking Chromium ..."
-    if "$VENV_PY" -m playwright install chromium </dev/null; then
-      say "  LinkedIn is ready."
-    else
-      warn "Chromium install failed (see above). Run ./setup.sh again to retry."
-    fi
-    return 0
-  fi
-  say "The LinkedIn page messages founders among your own connections through"
-  say "a browser on this machine. It needs Playwright and Chromium (~150 MB)."
-  if ! yes_no n "Set it up now? [y/N]"; then
-    say "  Skipped. Run ./setup.sh again any time to add it."
-    return 0
-  fi
-  if "$VENV_PY" -m pip install --quiet --disable-pip-version-check \
-      playwright==1.64.0 </dev/null \
-      && "$VENV_PY" -m playwright install chromium </dev/null; then
-    say "  LinkedIn is ready."
-  else
-    warn "Install failed (see above). Run ./setup.sh again to retry."
-  fi
-}
-
 # ── Main ───────────────────────────────────────────────────────────────────
 
 main() {
@@ -830,7 +801,6 @@ main() {
   step_storage
   step_contacts
   step_gmail
-  step_linkedin
 
   local todo
   todo="$(missing_items)"
