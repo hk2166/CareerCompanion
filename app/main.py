@@ -101,7 +101,7 @@ def dashboard(request: Request):
         "run_state": _run_state,
         "gmail_ok": gmail_ok,
         "gmail_detail": gmail_detail,
-        "profile_set": bool((settings.get("resume_summary") or "").strip()),
+        "profile_set": profiles.has_profile(settings),
         "model": llm.active_model(),
     })
 
@@ -120,7 +120,7 @@ def drafts_page(request: Request, status_filter: str = "pending_review",
         "counts": store.count_drafts_by_status(),
         "track_counts": store.count_drafts_by_track(),
         "track_labels": profiles.TRACK_LABELS,
-        "resume_files": profiles.resume_files(),
+        "attachment_label": profiles.attachment_label(),
         "bulk_approved": approved,
     })
 
@@ -179,6 +179,7 @@ async def upload_cv(request: Request, cv_file: UploadFile = File(...)):
 
     try:
         raw_bytes = await cv_file.read()
+        profiles.save_uploaded_cv(raw_bytes, cv_file.filename)
         profile = cv_parser.profile_from_upload(raw_bytes, cv_file.filename)
     except Exception as e:
         return templates.TemplateResponse(request, "settings.html", {
@@ -197,7 +198,8 @@ async def upload_cv(request: Request, cv_file: UploadFile = File(...)):
     return templates.TemplateResponse(request, "settings.html", {
         "s": preview, "saved": False,
         "cv_notice": f"Extracted from {cv_file.filename}. Review the fields below, "
-                     f"edit anything that's off, then click Save to keep it.",
+                     f"edit anything that's off, then click Save to keep it. "
+                     f"Your CV file is kept and attached to your emails.",
     })
 
 

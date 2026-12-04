@@ -25,6 +25,7 @@ from app import config, profiles
 SEED_FILE = config.PROFILE_DIR / "resume.json"
 SAVED_FILE = config.PROFILE_DIR / "resume_saved.json"
 PREVIOUS_FILE = config.PROFILE_DIR / "resume_saved.prev.json"
+TEMPLATE_FILE = config.ROOT / "app" / "resume_template.json"
 TRACKS = profiles.TRACKS  # dev, ai_ml, data, robotics, startup
 SECTION_KEYS = ["education", "experience", "projects", "certifications",
                 "skills", "activities"]
@@ -48,11 +49,13 @@ def load_seed():
 
 
 def load():
-    """(data, source) where source is 'saved' or 'seed'."""
+    """(data, source) where source is 'saved', 'seed' or 'template'."""
     saved = _read(SAVED_FILE)
     if saved:
         return saved, "saved"
-    return load_seed(), "seed"
+    if SEED_FILE.exists():
+        return load_seed(), "seed"
+    return json.loads(TEMPLATE_FILE.read_text(encoding="utf-8")), "template"
 
 
 def load_previous():

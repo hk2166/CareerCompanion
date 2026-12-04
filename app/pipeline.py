@@ -8,7 +8,7 @@ dashboard. Sending lives in app/sender.py.
 import traceback
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from app import config, store, enrich, drafter
+from app import config, store, enrich, drafter, profiles
 from scraper.fetch import fetch_all, filter_postings
 
 
@@ -99,13 +99,18 @@ def run_pipeline(*, do_enrich=True, do_draft=True, company_limit=25, log=None):
         # into Settings. Dashboard Settings, if present, layer on top.
         if do_draft:
             settings = store.get_settings()
-            todo = store.contacts_without_drafts(limit=company_limit * 3)
+            if not profiles.has_profile(settings):
+                _log("Skipping drafting: set up your profile first "
+                     "(Settings -> upload your CV).")
+                todo = []
+            else:
+                todo = store.contacts_without_drafts(limit=company_limit * 3)
             if todo:
                 from app import llm
                 _log(f"Drafting {len(todo)} emails with {llm.active_model()} "
                      f"(per-role resume profiles + candidate memory)...")
                 summary["drafts_created"] = _draft_for_contacts(todo, settings, _log)
-            else:
+            elif profiles.has_profile(settings):
                 _log("No contacts awaiting a draft.")
 
         store.finish_run(run["id"], status="done", log="\n".join(lines)[-8000:], **{

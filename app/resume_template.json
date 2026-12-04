@@ -1,0 +1,17 @@
+{
+  "name": "",
+  "phone": "",
+  "email": "",
+  "links": [],
+  "summaries": {"dev": "", "ai_ml": "", "data": "", "robotics": "", "startup": ""},
+  "headings": {},
+  "education": [],
+  "experience": [],
+  "projects": [],
+  "certifications": [],
+  "skills": [],
+  "activities": [],
+  "tracks": {
+    "dev": {}, "ai_ml": {}, "data": {}, "robotics": {}, "startup": {}
+  }
+}

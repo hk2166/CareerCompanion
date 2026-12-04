@@ -16,6 +16,7 @@ slow call -- run it via the background endpoint, not inline in a request.
 """
 
 import random
+import re
 import threading
 import time
 from datetime import datetime, timezone
@@ -47,8 +48,16 @@ def _resume_attachment(draft):
     track-named file, which would reveal the resume is one of several
     targeted variants."""
     track = (_job(draft) or {}).get("role_category") or "dev"
+    data, source = resume.load()
+    if source == "template":
+        # A recipient's copy: send the CV they uploaded, if any.
+        cv = profiles.uploaded_cv()
+        if not cv:
+            return None
+        name = profiles.candidate_name(store.get_settings())
+        safe = re.sub(r"\W+", "_", name).strip("_") or "My"
+        return cv.read_bytes(), f"{safe}_Resume{cv.suffix}"
     display = f"{profiles.candidate_name().replace(' ', '_')}_Resume.pdf"
-    data, _ = resume.load()
     return resume.render_track_pdf(track, {**data, "phone": ""}), display
 
 
@@ -112,6 +121,10 @@ def send_draft(draft_id):
         # in 'sending' forever (nothing ever moves it out of that state).
         store.update_draft(draft_id, {"status": "approved"})
         return False, f"couldn't prepare send: {e}"
+    if attachment is None:
+        store.update_draft(draft_id, {"status": "approved"})
+        return False, ("no resume to attach: upload your CV in Settings "
+                       "or save one on the Resume page")
     if not contact or not (contact.get("email") or "").strip():
         store.update_draft(draft_id, {"status": "failed",
                                       "error": "contact has no email"})

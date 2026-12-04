@@ -168,7 +168,7 @@ def _approved_draft(monkeypatch, verdict, source="guessed"):
     monkeypatch.setattr(store, "update_draft", lambda _id, patch: updates.append(patch))
     monkeypatch.setattr(store, "set_company_state", lambda *a, **k: None)
     monkeypatch.setattr(sender, "outgoing_problems", lambda d: [])
-    monkeypatch.setattr(sender, "_resume_attachment", lambda d: None)
+    monkeypatch.setattr(sender, "_resume_attachment", lambda d: (b"%PDF", "Resume.pdf"))
     monkeypatch.setattr(store, "get_contact", lambda _id: contact)
     monkeypatch.setattr(mailcheck, "check", lambda e: verdict)
     monkeypatch.setattr(gmail_client, "send_email", lambda **kw: sent.append(kw) or "gm1")

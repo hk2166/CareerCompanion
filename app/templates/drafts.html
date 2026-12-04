@@ -110,8 +110,7 @@ pollSend();
       </div>
       {% endif %}
       <div class="muted" style="font-size:13px">
-        Attaches on send: {{ resume_files.get(d.role_category or 'dev', '').split('/')[-1] }}
-        (recipient sees Hemant_Yadav_Resume.pdf)
+        Attaches on send: {{ attachment_label }}
       </div>
     </div>
   </div>

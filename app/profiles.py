@@ -19,6 +19,7 @@ the file at call time, and returns an empty value when it is missing.
 """
 
 import json
+import os
 import re
 
 from app import config
@@ -94,6 +95,18 @@ def profile_for_category(category, settings=None):
     letting the candidate add global context or tweak tone without touching
     code.
     """
+    if not (config.PROFILE_DIR / "profile.json").exists():
+        # A recipient's copy: everything comes from Settings.
+        s = settings or {}
+        return {
+            "name": candidate_name(settings),
+            "headline": (s.get("sender_headline") or "").strip(),
+            "resume_summary": (s.get("resume_summary") or "").strip(),
+            "extra_notes": "",
+            "tone_instructions": (s.get("tone_instructions") or "").strip(),
+            "resume_file": "",
+            "track_label": TRACK_LABELS.get(category, category),
+        }
     tracks = load_profile().get("tracks") or {}
     base = tracks.get(category) or tracks.get("dev") or {}
     headline = base.get("headline", "")
@@ -116,3 +129,48 @@ def profile_for_category(category, settings=None):
         "resume_file": resume_files().get(category, ""),
         "track_label": TRACK_LABELS.get(category, category),
     }
+
+
+def has_profile(settings):
+    """True when profile.json exists, or Settings has a name and a summary."""
+    if (config.PROFILE_DIR / "profile.json").exists():
+        return True
+    s = settings or {}
+    return bool((s.get("sender_name") or "").strip()
+                and (s.get("resume_summary") or "").strip())
+
+
+CV_EXTENSIONS = (".pdf", ".docx", ".txt")
+
+
+def uploaded_cv():
+    """Path of the uploaded CV kept in the profile folder, or None."""
+    for ext in CV_EXTENSIONS:
+        p = config.PROFILE_DIR / f"cv{ext}"
+        if p.exists():
+            return p
+    return None
+
+
+def save_uploaded_cv(raw, filename):
+    """Keep the uploaded CV as profile/cv.<ext>, replacing any earlier one."""
+    ext = os.path.splitext(filename or "")[1].lower()
+    if ext not in CV_EXTENSIONS:
+        raise ValueError("CV must be a .pdf, .docx or .txt file")
+    config.PROFILE_DIR.mkdir(parents=True, exist_ok=True)
+    for old in config.PROFILE_DIR.glob("cv.*"):
+        old.unlink()
+    path = config.PROFILE_DIR / f"cv{ext}"
+    path.write_bytes(raw)
+    return path
+
+
+def attachment_label():
+    """What gets attached on send, in words, for the drafts page."""
+    from app import resume  # resume imports profiles
+    if resume.load()[1] in ("saved", "seed"):
+        return "your Resume page PDF for this track"
+    cv = uploaded_cv()
+    if cv:
+        return f"your uploaded CV ({cv.name})"
+    return "nothing yet: upload your CV in Settings"
