@@ -5,7 +5,7 @@
 # title hit.
 #
 # Mission: early-career (internship / new-grad / entry-level / junior)
-# ENGINEERING roles for Hemant Yadav -- a B.Tech AI/ML student who applies
+# ENGINEERING roles for Your Name -- a B.Tech AI/ML student who applies
 # across five tracks, each with its own resume:
 #     dev       -> software / backend / frontend / full-stack (Resume-Dev)
 #     ai_ml     -> ML / AI / computer-vision / LLM / NLP       (Resume-AI&ML)
@@ -14,7 +14,7 @@
 #     startup   -> founding / product / generalist builder     (ResumeStartup)
 #
 # The old GTM-Engineer taxonomy this replaced is gone on purpose: it targeted
-# growth/revops/marketing roles, which are the opposite of what Hemant applies
+# growth/revops/marketing roles, which are the opposite of what the candidate applies
 # to. Keep this list honest to the resumes -- every term here should be a role
 # he'd actually send an application for.
 
@@ -130,7 +130,7 @@ SENIORITY_NEGATIVE_KEYWORDS = [
 ]
 
 # Hard exclude (phrase-level), even over a title hit. These are roles that
-# share words with Hemant's targets ("engineer", "developer") but aren't ones
+# share words with the candidate's targets ("engineer", "developer") but aren't ones
 # he applies for -- customer-facing, QA/ops, IT-support, design, and PM tracks.
 # Phrase-level on purpose: "sales engineer" is out, but "Software Engineer,
 # Sales Platform" still passes (it never contains the phrase "sales engineer").

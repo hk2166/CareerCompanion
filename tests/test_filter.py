@@ -13,7 +13,7 @@ from scraper.filter import (
 )
 
 
-# ── matches(): roles Hemant should see ─────────────────────────────────────
+# ── matches(): roles the candidate should see ─────────────────────────────────────
 MATCHING_TITLES = [
     "Software Engineer Intern",
     "SDE Intern",
@@ -38,7 +38,7 @@ def test_matches_target_roles(title):
     assert matches(title, "") is True
 
 
-# ── matches(): roles Hemant should NOT see ─────────────────────────────────
+# ── matches(): roles the candidate should NOT see ─────────────────────────────────
 REJECTED_TITLES = [
     "Senior Software Engineer",
     "Staff Machine Learning Engineer",

@@ -10,13 +10,13 @@ from app.config import ROOT
 FAKE_REPOS = [
     {"name": "PixaByte", "fork": False, "language": "Python",
      "stargazers_count": 3, "topics": ["fastapi", "esp32"],
-     "description": "Video to ESP32 frames", "html_url": "https://github.com/hk2166/PixaByte"},
+     "description": "Video to ESP32 frames", "html_url": "https://github.com/ashaverma-dev/PixaByte"},
     {"name": "some-fork", "fork": True, "language": "C",
      "stargazers_count": 0, "topics": [], "description": "",
-     "html_url": "https://github.com/hk2166/some-fork"},
+     "html_url": "https://github.com/ashaverma-dev/some-fork"},
     {"name": "LiveSync", "fork": False, "language": "TypeScript",
      "stargazers_count": 0, "topics": [], "description": None,
-     "html_url": "https://github.com/hk2166/LiveSync"},
+     "html_url": "https://github.com/ashaverma-dev/LiveSync"},
 ]
 
 
@@ -29,7 +29,7 @@ def test_sync_replaces_only_marker_block(tmp_path, monkeypatch):
     monkeypatch.setattr(memory, "MEMORY_FILE", f)
     monkeypatch.setattr(memory, "_fetch_repos", lambda u, timeout=15: FAKE_REPOS)
 
-    ok, detail = memory.sync_github("hk2166")
+    ok, detail = memory.sync_github("ashaverma-dev")
     assert ok, detail
     text = f.read_text()
     assert "Hand-written intro stays." in text
@@ -45,7 +45,7 @@ def test_sync_appends_section_when_markers_missing(tmp_path, monkeypatch):
     monkeypatch.setattr(memory, "MEMORY_FILE", f)
     monkeypatch.setattr(memory, "_fetch_repos", lambda u, timeout=15: FAKE_REPOS)
 
-    ok, _ = memory.sync_github("hk2166")
+    ok, _ = memory.sync_github("ashaverma-dev")
     assert ok
     text = f.read_text()
     assert memory._GH_START in text and memory._GH_END in text
@@ -61,7 +61,7 @@ def test_sync_failure_is_graceful(tmp_path, monkeypatch):
         raise RuntimeError("network down")
     monkeypatch.setattr(memory, "_fetch_repos", boom)
 
-    ok, detail = memory.sync_github("hk2166")
+    ok, detail = memory.sync_github("ashaverma-dev")
     assert not ok and "network down" in detail
     assert f.read_text() == "# Memory\n"  # untouched on failure
 

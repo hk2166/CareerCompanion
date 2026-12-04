@@ -14,7 +14,7 @@ fetch jobs → tag role track → find contacts → DeepSeek drafts (right resum
 
 **Targeting** is tuned in [`scraper/keywords.py`](scraper/keywords.py) and the
 five candidate profiles live in [`app/profiles.py`](app/profiles.py), generated
-from the resumes in `resume_assets/`. Location scope is controlled by the
+from the resumes in `profile/`. Location scope is controlled by the
 `LOCATION_MODE` env var (`all` by default — tag but never drop).
 
 **Full setup instructions: [SETUP.md](SETUP.md)** — credentials, running on a
@@ -42,14 +42,14 @@ opens the existing tab instead of starting a second copy.
 ## Resume editor
 
 The **Resume** page in the dashboard edits your resume live: the form is on the
-left, and the real PDF, in the same LaTeX-style template as `resume_assets/`,
+left, and the real PDF, in the same LaTeX-style template as `profile/`,
 re-renders on the right as you type. One master list of experience, projects,
 certifications and skills feeds all five track variants. Tick an item to put
 it on a track, use the arrows to reorder, and write `**bold**` for bold text.
-Once saved (locally, to `resume_assets/resume_saved.json` -- the resume never
+Once saved (locally, to `profile/resume_saved.json` -- the resume never
 touches Supabase), the edited resume is what gets attached
 to outreach emails, and it's also ground truth for the drafter. Until the first
-save, the original PDFs in `resume_assets/` are used. **Undo last save** restores
+save, the original PDFs in `profile/` are used. **Undo last save** restores
 the previous version.
 
 ## LinkedIn outreach
@@ -84,7 +84,7 @@ User Agreement; these rules lower the risk to your account, they don't remove it
 FastAPI (API + server-rendered dashboard, one service) · Supabase (Postgres) ·
 **Claude (`claude-opus-5`) for drafting and CV parsing** via the Anthropic SDK,
 with DeepSeek as fallback when no Anthropic key is set (`app/llm.py`) ·
-`candidate_memory.md` as extra drafting ground truth, with a GitHub-synced
+`profile/candidate_memory.md` as extra drafting ground truth, with a GitHub-synced
 projects block (`scripts/refresh_memory.py`) · enrich.so + Prospeo for contact
 discovery · Gmail API for sending · Playwright (local only) for LinkedIn ·
 deploys to Render.
@@ -122,3 +122,17 @@ reputation. Scraped job text is passed to DeepSeek as untrusted data.
 
 LinkedIn DMs follow the same rule (nothing sends without approval by default)
 plus their own limits; see [docs/linkedin-safety-rules.md](docs/linkedin-safety-rules.md).
+
+## Sharing a copy
+
+Commit first: uncommitted changes aren't included in the zip. Then, from the
+repo root:
+
+```bash
+git archive --format=zip --prefix=CareerCompanion/ -o ../CareerCompanion.zip HEAD
+```
+
+The zip carries the code only. `profile/` (your resumes, saved resume and
+memory), `clientscout/`, `data/`, `.env` and any PDFs stay out; `.gitattributes`
+marks what is export-ignored, and `tests/test_zip_contents.py` checks that no
+personal detail of yours is left in a shipped file.

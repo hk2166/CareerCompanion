@@ -4,7 +4,7 @@ DeepSeek otherwise -- see app/llm.py.
 
 Flow per draft:
   1. Pick the resume track that fits the job (scraper.filter.role_category),
-     load that profile from app/profiles.py, and load candidate_memory.md
+     load that profile from app/profiles.py, and load profile/candidate_memory.md
      (extra ground truth incl. the GitHub-synced projects list).
   2. The LLM generates the email (structured output, Pydantic-validated).
   3. app/guard.py checks it deterministically: any number that doesn't appear

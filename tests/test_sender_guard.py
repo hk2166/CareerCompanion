@@ -12,7 +12,7 @@ def _setup(monkeypatch, body):
     monkeypatch.setattr(store, "update_draft_if_status",
                         lambda _id, patch, statuses: updates.append(patch))
     monkeypatch.setattr(drafter, "outgoing_rules", lambda job=None, data=None:
-                        (["https://github.com/hk2166"], "+919610769080"))
+                        (["https://github.com/ashaverma-dev"], "+15555550123"))
     monkeypatch.setattr(store, "claim_draft_for_send", lambda _id: None)
 
     def no_send(**kw):
@@ -22,15 +22,15 @@ def _setup(monkeypatch, body):
 
 
 def test_invented_link_goes_back_to_review(monkeypatch):
-    updates = _setup(monkeypatch, "My GitHub is github.com/hemantyadav.\n\nHemant")
+    updates = _setup(monkeypatch, "My GitHub is github.com/someoneelse.\n\nAsha")
     ok, detail = sender.send_draft(7)
-    assert not ok and "hemantyadav" in detail
+    assert not ok and "someoneelse" in detail
     assert updates[0]["status"] == "pending_review"
     assert updates[0]["error"].startswith("[blocked before send]")
 
 
 def test_real_link_passes_the_check(monkeypatch):
-    updates = _setup(monkeypatch, "My GitHub is github.com/hk2166.\n\nHemant")
+    updates = _setup(monkeypatch, "My GitHub is github.com/ashaverma-dev.\n\nAsha")
     ok, detail = sender.send_draft(7)
     # Gets past the check to the claim step (stubbed to fail) -- not blocked.
     assert not ok and "blocked" not in detail and updates == []

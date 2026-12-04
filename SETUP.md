@@ -71,7 +71,7 @@ Two independent send limits protect your Gmail reputation:
 - Your existing `ENRICH_API_KEY` and `PROSPEO_API_KEY`.
 
 ```bash
-cd /Users/hemant/Desktop/personal/scraper
+cd ~/CareerCompanion
 /opt/homebrew/bin/python3.12 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 cp .env.example .env
@@ -296,13 +296,13 @@ CLI alternative to the Run button:
 ### 8a. Get the code into a Git repo
 
 This folder is already a git repo. It contains your resumes
-(`resume_assets/`), so the GitHub repo **must be private**. `.env` and
+(`profile/`), so the GitHub repo **must be private**. `.env` and
 `client_secret.json` are gitignored; your resume PDFs are not, so they will be
 committed — which is fine for a private repo, and a private repo is what you
 want here.
 
 ```bash
-cd /Users/hemant/Desktop/personal/scraper
+cd ~/CareerCompanion
 git add .
 git commit -m "Retarget to early-career engineering roles"
 ```

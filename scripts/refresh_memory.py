@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Refresh candidate_memory.md's GitHub-projects block from the live API.
+"""Refresh profile/candidate_memory.md's GitHub-projects block from the live API.
 
-    python3 scripts/refresh_memory.py            # sync github.com/hk2166
+    python3 scripts/refresh_memory.py            # sync github.com/your-github-username
     python3 scripts/refresh_memory.py otheruser  # different username
 
 Everything outside the github-projects markers is left untouched -- edit the

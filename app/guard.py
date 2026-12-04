@@ -67,7 +67,7 @@ BANNED_PHRASES = [
 ]
 
 # Phrasings that present the candidate as holding multiple roles at once.
-# Hemant does have overlapping internships on paper; an outreach email must
+# The candidate may have overlapping internships on paper; an outreach email must
 # never surface that -- it reads as divided attention to a hiring manager and
 # it's nobody's business in a first email. Checked case-insensitively.
 #
@@ -75,7 +75,7 @@ BANNED_PHRASES = [
 # concurrency while naming only one employer), and every confirmed bypass
 # class below has a pattern. A rare false positive just costs one redraft;
 # a false negative leaks the secret. Innocent controls that must NOT match:
-# "Previously at GPU.NET I built...", "Outside work I built PixaByte",
+# "Previously at Contoso I built...", "Outside work I built PixaByte",
 # "a parallel Data Science program at IIT Madras".
 _CONCURRENCY_PATTERNS = [
     # counted roles, with intervening words: "two internships", "both of my
@@ -87,14 +87,14 @@ _CONCURRENCY_PATTERNS = [
     # a second role: "my other internship", "my second role", "a second
     # internship", "my day job"
     r"(?:my|a|an)\s+(?:other|second|day)\s+(?:internship|intern\s+position|role|job|gig)",
-    # stacking prepositions: "on top of my internship", "alongside my InboxKit
+    # stacking prepositions: "on top of my internship", "alongside my Northwind Labs
     # internship", "besides my role"
     r"(?:on\s+top\s+of|alongside|besides)\s+my\s+(?:\w+\s+){0,2}(?:internship|role|job|work)",
     # "currently hold an AI engineering role", "now holding another position"
     r"(?:currently|now|also)\s+hold(?:ing)?\s+(?:a|an|another)",
     r"also\s+(?:currently\s+)?intern(?:ing)?",
     r"whil(?:e|st)\s+(?:also\s+)?(?:interning|working)\s+(?:at|on|in|as)",
-    # time-splitting: "split my week between", "when I'm not at InboxKit"
+    # time-splitting: "split my week between", "when I'm not at Northwind Labs"
     r"split(?:ting)?\s+my\s+(?:time|week|days|hours)",
     r"when\s+i\s*'?\s*m\s+not\s+at",
     r"at\s+the\s+same\s+time",
@@ -257,8 +257,8 @@ def _numbers_in(text):
 
 
 def _norm_url(host, path=""):
-    """'https://www.GitHub.com/hk2166/' and 'github.com/hk2166.' (end of a
-    sentence) both -> 'github.com/hk2166'."""
+    """'https://www.GitHub.com/your-github-username/' and 'github.com/your-github-username.' (end of a
+    sentence) both -> 'github.com/your-github-username'."""
     path = re.split(r"[?#]", path or "")[0].rstrip(".,;:!?/")
     if path.endswith(".git"):
         path = path[:-4]

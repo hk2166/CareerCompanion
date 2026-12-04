@@ -91,7 +91,7 @@ def test_overlapping_roles_are_merged():
 
 @pytest.mark.parametrize("edu, expected", [
     (VETERAN_EDU, [("Master", 2001, True), ("Bachelor", 1999, True)]),
-    ("Education\n\nNewton School\n\nBachelor of Technology - BTech, AI\n\n2024 - 2028", [("Bachelor", 2028, False)]),
+    ("Education\n\nExample University\n\nBachelor of Technology - BTech, AI\n\n2024 - 2028", [("Bachelor", 2028, False)]),
     ("Education\n\nIIT\n\nB.Tech, CSE\n\n2022 - 2026", [("B.Tech", 2026, True)]),   # ended this summer
     ("Education\n\nHigh School\n\nHigh School Diploma\n\n2018 - 2020", []),
     ("Education\n\nSF State\n\nComputer Science", []),

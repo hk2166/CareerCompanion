@@ -44,7 +44,7 @@ def _resume_attachment(draft):
     """(pdf_bytes, display_name) for the resume matching this draft's job
     track, rendered fresh from the Resume page (or its seed until something
     is saved there). The phone number is always left off: it must never be
-    sent. The recipient sees a clean 'Hemant_Yadav_Resume.pdf' -- never a
+    sent. The recipient sees a clean 'Your_Name_Resume.pdf' -- never a
     track-named file, which would reveal the resume is one of several
     targeted variants."""
     track = (_job(draft) or {}).get("role_category") or "dev"

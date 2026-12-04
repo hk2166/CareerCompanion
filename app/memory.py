@@ -1,8 +1,8 @@
-"""Candidate memory: a human-editable markdown file of context about Hemant
+"""Candidate memory: a human-editable markdown file of context about the candidate
 that the drafter reads on every email, plus a GitHub sync that keeps a
 projects section fresh automatically.
 
-The file is candidate_memory.md in the profile folder. Edit it freely -- add
+The file is candidate_memory.md in the profile/ folder. Edit it freely -- add
 achievements, preferences, new links; the drafter treats it as ground truth
 (its facts and numbers are allowed by the guard). Only the block between the
 github-projects markers is machine-owned: sync_github() rewrites that block

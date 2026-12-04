@@ -19,13 +19,13 @@ GOOD_BODY = (
     "I recently fine-tuned YOLOv8 to 91.4% mAP@0.5 and got a 4x CPU speedup "
     "with ONNX INT8 quantization, which looks close to what your team works on.\n\n"
     "Happy to share my resume if useful.\n\n"
-    "Hemant"
+    "Asha"
 )
 
 
 def _check(subject, body, contact_first="Jo"):
     return verify_draft(subject, body, source_text=SOURCE,
-                        candidate_first_name="Hemant",
+                        candidate_first_name="Asha",
                         contact_first_name=contact_first)
 
 
@@ -56,12 +56,12 @@ def test_claimed_years_of_experience_flagged():
 
 
 def test_placeholder_flagged():
-    hard, _ = _check("ML intern", GOOD_BODY.replace("Hemant", "[Your Name]"))
+    hard, _ = _check("ML intern", GOOD_BODY.replace("Asha", "[Your Name]"))
     assert any("placeholder" in v for v in hard)
 
 
 def test_wrong_signoff_flagged():
-    hard, _ = _check("ML intern", GOOD_BODY + "\nBest regards, Hemant Yadav")
+    hard, _ = _check("ML intern", GOOD_BODY + "\nBest regards, Asha Verma")
     assert any("sign off" in v for v in hard)
 
 
@@ -105,19 +105,19 @@ def test_overlength_flagged():
 
 # ── Discretion: never reveal concurrent internships (hard) ─────────────────
 
-EMPLOYERS = ["InboxKit", "GPU.NET", "The MA Studio"]
+EMPLOYERS = ["Northwind Labs", "Contoso", "Fabrikam Studio"]
 
 
 def _check_emp(body):
-    return verify_draft("ML intern", body, source_text=SOURCE + " InboxKit GPU.NET",
-                        candidate_first_name="Hemant", contact_first_name="Jo",
+    return verify_draft("ML intern", body, source_text=SOURCE + " Northwind Labs Contoso",
+                        candidate_first_name="Asha", contact_first_name="Jo",
                         employers=EMPLOYERS)
 
 
 def test_two_employers_flagged():
     body = GOOD_BODY.replace(
         "I recently fine-tuned",
-        "I intern at InboxKit and work at GPU.NET, and I recently fine-tuned")
+        "I intern at Northwind Labs and work at Contoso, and I recently fine-tuned")
     hard, _ = _check_emp(body)
     assert any("most ONE" in v for v in hard)
 
@@ -125,7 +125,7 @@ def test_two_employers_flagged():
 def test_one_employer_past_framing_ok():
     body = GOOD_BODY.replace(
         "I recently fine-tuned",
-        "Previously at GPU.NET I built backend services, and I recently fine-tuned")
+        "Previously at Contoso I built backend services, and I recently fine-tuned")
     hard, _ = _check_emp(body)
     assert hard == []
 
@@ -166,21 +166,21 @@ def test_no_employers_arg_backward_compatible():
 
 # ── Links and phone number (also re-checked right before sending) ─────────
 
-KNOWN = ["https://github.com/hk2166", "https://www.linkedin.com/in/hemant9610/",
-         "https://github.com/hk2166/Sahayak", "https://www.byhemant.tech/"]
-PHONE = "+919610769080"
+KNOWN = ["https://github.com/ashaverma-dev", "https://www.linkedin.com/in/ashaverma/",
+         "https://github.com/ashaverma-dev/Sahayak", "https://www.asha.example.com/"]
+PHONE = "+15555550123"
 
 
 def test_invented_github_profile_is_blocked():
-    problems = outgoing_problems("My GitHub is github.com/hemantyadav.",
+    problems = outgoing_problems("My GitHub is github.com/someoneelse.",
                                  known_urls=KNOWN, phone=PHONE)
-    assert len(problems) == 1 and "github.com/hemantyadav" in problems[0]
+    assert len(problems) == 1 and "github.com/someoneelse" in problems[0]
 
 
 @pytest.mark.parametrize("text", [
-    "My GitHub is github.com/hk2166.",
-    "Code: https://GitHub.com/hk2166/Sahayak.git and www.linkedin.com/in/hemant9610",
-    "Portfolio: https://byhemant.tech",
+    "My GitHub is github.com/ashaverma-dev.",
+    "Code: https://GitHub.com/ashaverma-dev/Sahayak.git and www.linkedin.com/in/ashaverma",
+    "Portfolio: https://asha.example.com",
     "Built with React.js and Node.js, posting at jobs.lever.co/acme/123",
 ])
 def test_real_links_and_unrelated_domains_pass(text):
@@ -188,23 +188,23 @@ def test_real_links_and_unrelated_domains_pass(text):
 
 
 def test_unknown_link_on_candidates_own_site_is_blocked():
-    assert outgoing_problems("See byhemant.tech/made-up-page",
+    assert outgoing_problems("See asha.example.com/made-up-page",
                              known_urls=KNOWN, phone=PHONE)
 
 
-@pytest.mark.parametrize("text", ["Call me on +91 96107 69080.",
-                                  "Reach me at 9610769080 anytime"])
+@pytest.mark.parametrize("text", ["Call me on +1 555 555 0123.",
+                                  "Reach me at 5555550123 anytime"])
 def test_phone_number_is_blocked(text):
     problems = outgoing_problems(text, known_urls=KNOWN, phone=PHONE)
     assert any("phone" in p for p in problems)
 
 
 def test_verify_draft_hard_flags_invented_link():
-    body = GOOD_BODY.replace("Happy to share", "My GitHub is github.com/hemantyadav. Happy to share")
+    body = GOOD_BODY.replace("Happy to share", "My GitHub is github.com/someoneelse. Happy to share")
     hard, _ = verify_draft("ML intern", body, source_text=SOURCE,
-                           candidate_first_name="Hemant", contact_first_name="Jo",
+                           candidate_first_name="Asha", contact_first_name="Jo",
                            known_urls=KNOWN, phone=PHONE)
-    assert any("hemantyadav" in h for h in hard)
+    assert any("someoneelse" in h for h in hard)
 
 
 # ── Grounding: nothing from this posting means a template (soft) ───────────
@@ -223,7 +223,7 @@ GROUNDED_BODY = GOOD_BODY.replace(
 
 def _grounding(body, posting=POSTING):
     _, soft = verify_draft("ML intern", body, source_text=SOURCE + POSTING,
-                           candidate_first_name="Hemant",
+                           candidate_first_name="Asha",
                            contact_first_name="Jo", posting=posting,
                            common_text=SOURCE)
     return [v for v in soft if "template" in v]

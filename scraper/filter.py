@@ -50,7 +50,7 @@ def extract_min_years_required(description):
 
 def matches(title, description=""):
     """Return True if this posting is an early-career (intern / new-grad /
-    entry / junior) engineering role Hemant would apply to. A senior/leadership
+    entry / junior) engineering role the candidate would apply to. A senior/leadership
     title, an off-track role (sales/QA/PM/...), or a stated experience
     requirement above MAX_YEARS_EXPERIENCE all hard-exclude, even over a title
     hit -- this is meant to be a focused, high-signal list, not a wide net."""
@@ -75,7 +75,7 @@ def matches(title, description=""):
 
 
 def role_category(title, description=""):
-    """Which of Hemant's five resume tracks fits this posting best:
+    """Which of the candidate's five resume tracks fits this posting best:
     'robotics' | 'ai_ml' | 'data' | 'startup' | 'dev'. Checks the title first
     (in ROLE_TRACKS priority order, so the most specific track wins), then the
     description as a fallback, and defaults to 'dev' -- the broadest track --
