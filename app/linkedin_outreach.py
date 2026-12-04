@@ -478,7 +478,7 @@ def draft_messages(*, limit=20, role=None, log=print, stop=None):
                 "name": row["name"], "headline": row["headline"],
                 "company": row["company_guess"], "role": row["role_match"],
                 "profile_url": row["profile_url"], "message": message, "status": "draft",
-                "guard_note": note, "model": llm.active_model(), "error": "",
+                "guard_note": note, "model": llm.last_model(), "error": "",
                 "drafted_at": _now(), "approved_at": None, "sent_at": None,
                 "parts_sent": 0, "history": [], "thread_before": "",
             }

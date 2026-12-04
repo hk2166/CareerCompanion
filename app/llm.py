@@ -1,24 +1,25 @@
 """One place that talks to an LLM for drafting/extraction.
 
-Provider routing: if ANTHROPIC_API_KEY is set, Claude (via the official
-`anthropic` SDK) drafts everything; otherwise the existing DeepSeek path
-(OpenAI-compatible SDK) is the fallback, so the app keeps working before the
-Anthropic key is added.
+Provider chain: Claude (official `anthropic` SDK), OpenAI and DeepSeek (both
+via the `openai` SDK), tried in config.LLM_ORDER; a provider without a key is
+skipped. When one fails in a way another provider could fix (bad key, no
+credit, rate limit, outage, malformed output) the next one is tried; a refusal
+or a malformed request (the request's own fault) is raised at once instead.
 
-Both providers return a validated Pydantic instance:
+All providers return a validated Pydantic instance:
   * Claude: `client.messages.parse(..., output_format=Model)` -- the SDK
     constrains and validates the response server-side (structured outputs).
-  * DeepSeek: JSON mode + json.loads + Pydantic validation, as before.
+  * OpenAI / DeepSeek: JSON mode + json.loads + Pydantic validation, as before.
 
 Notes on the Claude path (per current API):
-  * Model default is claude-opus-5. Thinking is adaptive by default -- the
+  * Model default is claude-opus-5-5. Thinking is adaptive by default -- the
     `thinking` param is omitted on purpose.
   * Sampling params (temperature/top_p) are removed on Opus 5 -- never sent.
   * Thinking tokens count against max_tokens, so the Claude path enforces a
     floor (CLAUDE_MIN_MAX_TOKENS); the callers' small caps are sized for the
     visible JSON only and would otherwise truncate before any output.
-  * A `refusal` stop_reason is surfaced as a RuntimeError so the pipeline
-    records it against the draft instead of storing garbage.
+  * A `refusal` stop_reason is surfaced as LLMRefusal (a RuntimeError) so the
+    pipeline records it against the draft instead of storing garbage.
   * ANTHROPIC_API_KEY may hold several comma-separated keys. When a call
     fails in a way another key could fix (bad key, billing, rate limit,
     overload, network), the next key is tried; see _anthropic_structured.
@@ -27,6 +28,7 @@ Notes on the Claude path (per current API):
 import functools
 import json
 import logging
+import threading
 
 from pydantic import ValidationError
 
@@ -53,25 +55,76 @@ def _anthropic_keys():
     return [k.strip() for k in config.ANTHROPIC_API_KEY.split(",") if k.strip()]
 
 
-def anthropic_active():
-    return bool(_anthropic_keys())
+class LLMRefusal(RuntimeError):
+    """The model declined the request. Never retried on another provider."""
+
+
+class _ProviderFailed(RuntimeError):
+    """This provider failed in a way another provider may not."""
+
+
+_local = threading.local()
+
+_KNOWN = ("anthropic", "openai", "deepseek")
+
+
+def _has_key(provider):
+    if provider == "anthropic":
+        return bool(_anthropic_keys())
+    return bool(getattr(config, f"{provider.upper()}_API_KEY"))
+
+
+def _model_of(provider):
+    return getattr(config, f"{provider.upper()}_MODEL")
+
+
+def providers():
+    """Providers to try, in LLM_ORDER order: known names that have a key."""
+    seen = []
+    for p in config.LLM_ORDER:
+        if p in _KNOWN and p not in seen and _has_key(p):
+            seen.append(p)
+    return seen
 
 
 def active_model():
-    """The model name shown on the dashboard and stored on drafts."""
-    return config.ANTHROPIC_MODEL if anthropic_active() else config.DEEPSEEK_MODEL
+    """The model the dashboard shows: the first provider that will be tried."""
+    chain = providers()
+    return _model_of(chain[0]) if chain else "no AI key set"
+
+
+def last_model():
+    """The model that produced this thread's last successful call."""
+    return getattr(_local, "model", None) or active_model()
 
 
 def complete_structured(*, system, messages, schema, max_tokens=1000,
                         deepseek_temperature=0.7):
     """system: str. messages: [{'role': 'user'|'assistant', 'content': str}].
     schema: a Pydantic model class. Returns a validated instance of it.
-    Raises RuntimeError on refusal/malformed output, so callers can record
-    the error against the row being processed."""
-    if anthropic_active():
-        return _anthropic_structured(system, messages, schema, max_tokens)
-    return _deepseek_structured(system, messages, schema, max_tokens,
-                                deepseek_temperature)
+    Raises RuntimeError on refusal/malformed output (LLMRefusal for a refusal),
+    so callers can record the error against the row being processed."""
+    chain = providers()
+    if not chain:
+        raise RuntimeError(
+            "No AI key set: add ANTHROPIC_API_KEY, OPENAI_API_KEY or "
+            "DEEPSEEK_API_KEY to .env (run ./setup.sh).")
+    failures = []
+    for provider in chain:
+        try:
+            if provider == "anthropic":
+                result = _anthropic_structured(system, messages, schema, max_tokens)
+            else:
+                result = _openai_compatible_structured(
+                    provider, system, messages, schema, max_tokens,
+                    deepseek_temperature)
+        except _ProviderFailed as e:
+            failures.append(f"{provider}: {e}")
+            log.warning("AI provider %s failed (%s); trying the next one", provider, e)
+            continue
+        _local.model = _model_of(provider)
+        return result
+    raise RuntimeError("All AI providers failed -- " + "; ".join(failures))
 
 
 # ── Claude ────────────────────────────────────────────────────────────────
@@ -90,8 +143,7 @@ def _describe(exc):
 
 
 def _next_key_may_help(exc):
-    import anthropic
-    if isinstance(exc, anthropic.APIConnectionError):  # includes timeouts
+    if not hasattr(exc, "status_code"):  # connection error / timeout
         return True
     if exc.status_code in _KEY_STATUSES or exc.status_code >= 500:
         return True
@@ -128,9 +180,13 @@ def _anthropic_structured(system, messages, schema, max_tokens):
                             i + 1, len(keys), _describe(e))
                 continue
             if len(failures) == 1:
-                raise RuntimeError(f"Claude API {_describe(e)}") from e
-            raise RuntimeError(f"All {len(failures)} Anthropic keys tried failed -- "
-                               + "; ".join(failures)) from e
+                msg = f"Claude API {_describe(e)}"
+            else:
+                msg = (f"All {len(failures)} Anthropic keys tried failed -- "
+                       + "; ".join(failures))
+            # A key/billing/outage problem may not affect the next provider;
+            # anything else is the request's own fault and would fail anywhere.
+            raise (_ProviderFailed if _next_key_may_help(e) else RuntimeError)(msg) from e
         _preferred_key = i
         break
 
@@ -138,42 +194,54 @@ def _anthropic_structured(system, messages, schema, max_tokens):
         detail = ""
         if getattr(response, "stop_details", None):
             detail = f" ({response.stop_details.explanation or response.stop_details.category})"
-        raise RuntimeError(f"Claude declined this request{detail}.")
+        raise LLMRefusal(f"Claude declined this request{detail}.")
 
     if response.stop_reason == "max_tokens":
-        raise RuntimeError("Claude hit max_tokens before finishing the output.")
+        raise _ProviderFailed("Claude hit max_tokens before finishing the output.")
 
     parsed = response.parsed_output
     if parsed is None:
-        raise RuntimeError("Claude returned no parseable structured output.")
+        raise _ProviderFailed("Claude returned no parseable structured output.")
     return parsed
 
 
-# ── DeepSeek (fallback) ───────────────────────────────────────────────────
+# ── OpenAI / DeepSeek (OpenAI-compatible SDK) ─────────────────────────────
 
-def _deepseek_structured(system, messages, schema, max_tokens, temperature):
-    from openai import OpenAI
+def _openai_compatible_structured(provider, system, messages, schema, max_tokens,
+                                  temperature):
+    import openai
 
-    if not config.DEEPSEEK_API_KEY:
-        raise RuntimeError(
-            "No LLM configured: set ANTHROPIC_API_KEY (preferred) or "
-            "DEEPSEEK_API_KEY. See SETUP.md step 4.")
-
-    client = OpenAI(api_key=config.DEEPSEEK_API_KEY,
-                    base_url=config.DEEPSEEK_BASE_URL)
-    response = client.chat.completions.create(
-        model=config.DEEPSEEK_MODEL,
-        messages=[{"role": "system", "content": system}] + messages,
-        response_format={"type": "json_object"},
-        temperature=temperature,
-        max_tokens=max_tokens,
-    )
+    label = "OpenAI" if provider == "openai" else "DeepSeek"
+    kwargs = {"api_key": getattr(config, f"{provider.upper()}_API_KEY")}
+    if provider == "deepseek":
+        kwargs["base_url"] = config.DEEPSEEK_BASE_URL
+    # OpenAI's newer models take max_completion_tokens and reject a custom
+    # temperature; DeepSeek keeps the classic parameters.
+    if provider == "openai":
+        limits = {"max_completion_tokens": max_tokens}
+    else:
+        limits = {"max_tokens": max_tokens, "temperature": temperature}
+    try:
+        client = openai.OpenAI(**kwargs)
+        response = client.chat.completions.create(
+            model=_model_of(provider),
+            messages=[{"role": "system", "content": system}] + messages,
+            response_format={"type": "json_object"},
+            **limits,
+        )
+    except openai.APIStatusError as e:
+        desc = f"error {e.status_code}: {e.message}"
+        if e.status_code in _KEY_STATUSES or e.status_code >= 500:
+            raise _ProviderFailed(desc) from e
+        raise RuntimeError(f"{label} API {desc}") from e
+    except openai.APIConnectionError as e:  # includes timeouts
+        raise _ProviderFailed(f"connection error: {e}") from e
     choice = response.choices[0]
     if choice.finish_reason == "content_filter":
-        raise RuntimeError("DeepSeek declined this request (content filter).")
+        raise LLMRefusal(f"{label} declined this request (content filter).")
     raw = (choice.message.content or "").strip()
     try:
         return schema(**json.loads(raw))
     except (json.JSONDecodeError, ValidationError, TypeError) as e:
-        raise RuntimeError(
-            f"DeepSeek returned malformed output: {e}. Raw: {raw[:300]}") from e
+        raise _ProviderFailed(
+            f"{label} returned malformed output: {e}. Raw: {raw[:300]}") from e

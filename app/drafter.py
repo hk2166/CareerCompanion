@@ -212,4 +212,4 @@ def draft_email(*, contact, company, job, settings):
             pass  # keep the first attempt; its violations get flagged below
 
     note = guard.reviewer_note(hard, soft)
-    return draft.subject.strip(), draft.body.strip(), llm.active_model(), note
+    return draft.subject.strip(), draft.body.strip(), llm.last_model(), note

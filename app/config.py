@@ -51,11 +51,15 @@ SUPABASE_URL = (os.environ.get("SUPABASE_URL")
 # this to a browser -- this app never sends it past the backend.
 SUPABASE_SERVICE_KEY = os.environ.get("SUPABASE_SERVICE_KEY", "").strip()
 
-# --- Anthropic (drafting, preferred when set) ------------------------------
-# When ANTHROPIC_API_KEY is present, Claude writes the emails (app/llm.py);
-# DeepSeek below stays as the fallback provider.
+# --- AI providers (app/llm.py tries them in LLM_ORDER, skipping any without a key)
 ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "").strip()
-ANTHROPIC_MODEL = os.environ.get("ANTHROPIC_MODEL", "claude-opus-5").strip()
+ANTHROPIC_MODEL = os.environ.get("ANTHROPIC_MODEL", "claude-opus-5-5").strip()
+
+OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "").strip()
+OPENAI_MODEL = os.environ.get("OPENAI_MODEL", "gpt-6-luna").strip()
+
+LLM_ORDER = [p.strip() for p in os.environ.get(
+    "LLM_ORDER", "anthropic,openai,deepseek").lower().split(",") if p.strip()]
 
 # --- DeepSeek (drafting fallback) ------------------------------------------
 DEEPSEEK_API_KEY = os.environ.get("DEEPSEEK_API_KEY", "").strip()
