@@ -114,3 +114,46 @@ def test_upload_route_keeps_cv_in_tmp(fresh, monkeypatch):
                                   files={"cv_file": ("My CV.docx", b"xyz")})
     assert r.status_code == 200 and "kept and attached" in r.text
     assert (fresh / "cv.docx").read_bytes() == b"xyz"
+
+
+def _save_resume(fresh):
+    data, _ = resume.load()
+    data = {**data, "name": "Resume Name"}
+    resume.save(data)
+
+
+def test_attachment_name_uses_settings_name_with_saved_resume(fresh, monkeypatch):
+    monkeypatch.setattr(store, "get_settings", lambda: {"sender_name": "Zoe Park"})
+    _save_resume(fresh)
+    monkeypatch.setattr(resume, "render_track_pdf", lambda track, data=None: b"%PDF")
+    data, name = sender._resume_attachment({"job_id": None})
+    assert name == "Zoe_Park_Resume.pdf" and not name.startswith("_")
+
+
+def test_download_name_uses_settings_name(fresh, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app import main
+    monkeypatch.setattr(store, "get_settings", lambda: {"sender_name": "Zoe Park"})
+    _save_resume(fresh)
+    monkeypatch.setattr(resume, "render_track_pdf", lambda track, data=None: b"%PDF")
+    r = TestClient(main.app).get("/resume/dev.pdf")
+    assert r.status_code == 200
+    assert "Zoe_Park_Resume_dev.pdf" in r.headers["content-disposition"]
+
+
+def test_attachment_name_falls_back_to_resume_name(fresh, monkeypatch):
+    monkeypatch.setattr(store, "get_settings", lambda: {})
+    _save_resume(fresh)
+    monkeypatch.setattr(resume, "render_track_pdf", lambda track, data=None: b"%PDF")
+    _, name = sender._resume_attachment({"job_id": None})
+    assert name == "Resume_Name_Resume.pdf"
+
+
+def test_linkedin_drafting_skipped_without_profile(fresh, monkeypatch):
+    from app import linkedin_outreach as outreach
+    monkeypatch.setattr(store, "get_settings", lambda: {})
+    monkeypatch.setattr(outreach, "load_queue",
+                        lambda: (_ for _ in ()).throw(AssertionError("must not draft")))
+    logs = []
+    assert outreach.draft_messages(log=logs.append) is None
+    assert any("profile" in m for m in logs)

@@ -258,3 +258,24 @@ def test_counts_by_status_and_track():
 def test_writes_leave_no_temp_files():
     store_local.upsert_company("Acme")
     assert not list(store_local.DB_DIR.glob("*.tmp"))
+
+
+def test_valid_last_line_without_newline_is_not_glued():
+    co = store_local.upsert_company("Acme")
+    store_local.insert_jobs([{"uid": "a", "company_id": co["id"]}])
+    path = store_local.DB_DIR / "jobs.jsonl"
+    path.write_bytes(path.read_bytes().rstrip(b"\n"))  # complete row, no "\n"
+    new = store_local.insert_jobs([{"uid": "b", "company_id": co["id"]},
+                                   {"uid": "c", "company_id": co["id"]}])
+    assert [j["id"] for j in new] == [2, 3]
+    assert store_local.existing_job_uids(["a", "b", "c"]) == {"a", "b", "c"}
+    assert store_local.get_job(3)["uid"] == "c"
+
+
+def test_single_insert_after_unterminated_line_loses_nothing():
+    co = store_local.upsert_company("Acme")
+    store_local.insert_jobs([{"uid": "a", "company_id": co["id"]}])
+    path = store_local.DB_DIR / "jobs.jsonl"
+    path.write_bytes(path.read_bytes().rstrip(b"\n"))
+    store_local.insert_jobs([{"uid": "b", "company_id": co["id"]}])
+    assert store_local.existing_job_uids(["a", "b"]) == {"a", "b"}

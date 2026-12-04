@@ -38,6 +38,9 @@ log = logging.getLogger(__name__)
 
 # Headroom for adaptive thinking on top of the visible output.
 CLAUDE_MIN_MAX_TOKENS = 16000
+# OpenAI reasoning models spend completion tokens on reasoning before any
+# visible output, so a small caller cap can come back empty.
+OPENAI_MIN_COMPLETION_TOKENS = 16000
 
 # Statuses that say something about the key or its org -- invalid, billing,
 # no permission, model not available to that org, rate-limited -- so another
@@ -218,7 +221,7 @@ def _openai_compatible_structured(provider, system, messages, schema, max_tokens
     # OpenAI's newer models take max_completion_tokens and reject a custom
     # temperature; DeepSeek keeps the classic parameters.
     if provider == "openai":
-        limits = {"max_completion_tokens": max_tokens}
+        limits = {"max_completion_tokens": max(max_tokens, OPENAI_MIN_COMPLETION_TOKENS)}
     else:
         limits = {"max_tokens": max_tokens, "temperature": temperature}
     try:
@@ -236,10 +239,16 @@ def _openai_compatible_structured(provider, system, messages, schema, max_tokens
         raise RuntimeError(f"{label} API {desc}") from e
     except openai.APIConnectionError as e:  # includes timeouts
         raise _ProviderFailed(f"connection error: {e}") from e
+    if not response.choices:
+        raise _ProviderFailed(f"{label} returned no choices.")
     choice = response.choices[0]
     if choice.finish_reason == "content_filter":
         raise LLMRefusal(f"{label} declined this request (content filter).")
+    if choice.finish_reason == "length":
+        raise _ProviderFailed(f"{label} ran out of tokens before finishing the output.")
     raw = (choice.message.content or "").strip()
+    if not raw:
+        raise _ProviderFailed(f"{label} returned empty output.")
     try:
         return schema(**json.loads(raw))
     except (json.JSONDecodeError, ValidationError, TypeError) as e:

@@ -157,3 +157,40 @@ def test_batch_stops_on_daily_limit(monkeypatch):
     assert sender.DAILY_LIMIT_DETAIL in out["detail"]
     assert any(sender.DAILY_LIMIT_DETAIL in m for m in logs)
     assert len(sleeps) == 1  # one gap before the 2nd send, none after
+
+
+def test_dashboard_smtp_check_is_cached_and_short(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app import main
+    log = _fake_smtp(monkeypatch)
+    gmail_client._check_cache.clear()
+    client = TestClient(main.app)
+    assert client.get("/").status_code == 200
+    assert client.get("/").status_code == 200
+    connects = [e for e in log if e[0] == "connect"]
+    assert len(connects) == 1 and connects[0][3] == gmail_client.CHECK_TIMEOUT
+    _send()  # sending keeps the long timeout
+    assert [e for e in log if e[0] == "connect"][-1][3] == 30
+
+
+def test_batch_stops_when_no_resume_to_attach(monkeypatch):
+    drafts = {i: {"id": i, "draft_id": i, "status": "approved", "contact_id": i,
+                  "company_id": 1, "subject": "s", "body": "b"} for i in (1, 2, 3)}
+    sleeps, attempts = [], []
+    monkeypatch.setattr(sender, "SEND_GAP_RANGE", (0, 0))
+    monkeypatch.setattr(sender.time, "sleep", lambda s: sleeps.append(s))
+    monkeypatch.setattr(store, "get_settings", lambda: {"daily_send_cap": 25})
+    monkeypatch.setattr(store, "sent_today_count", lambda: 0)
+    monkeypatch.setattr(store, "draft_queue", lambda status=None, limit=None: [
+        {"draft_id": i, "contact_email": f"c{i}@x.io"} for i in (1, 2, 3)])
+    monkeypatch.setattr(store, "get_draft", lambda i: dict(drafts[i]))
+    monkeypatch.setattr(store, "claim_draft_for_send",
+                        lambda i: attempts.append(i) or dict(drafts[i]))
+    monkeypatch.setattr(store, "update_draft", lambda i, patch: None)
+    monkeypatch.setattr(store, "get_contact", lambda i: {"email": f"c{i}@x.io"})
+    monkeypatch.setattr(sender, "outgoing_problems", lambda d: [])
+    monkeypatch.setattr(sender, "_resume_attachment", lambda d: None)
+    out = sender.send_approved_batch()
+    assert attempts == [1] and sleeps == []
+    assert out["sent"] == 0 and out["failed"] == 0
+    assert "no resume to attach" in out["detail"]

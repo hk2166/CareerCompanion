@@ -101,15 +101,16 @@ def test_all_failing_names_each_provider(monkeypatch):
     assert "openai: error 429" in msg and "deepseek: error 429" in msg
 
 
-def _fake_openai(monkeypatch, content='{"x": 3}', finish="stop"):
+def _fake_openai(monkeypatch, content='{"x": 3}', finish="stop", choices=None):
     captured = {}
 
     class FakeOpenAI:
         def __init__(self, **kw):
             captured["client"] = kw
-            create = lambda **k: (captured.update(k) or SimpleNamespace(choices=[
-                SimpleNamespace(finish_reason=finish,
-                                message=SimpleNamespace(content=content))]))
+            create = lambda **k: (captured.update(k) or SimpleNamespace(
+                choices=[SimpleNamespace(finish_reason=finish,
+                                         message=SimpleNamespace(content=content))]
+                if choices is None else choices))
             self.chat = SimpleNamespace(completions=SimpleNamespace(create=create))
 
     monkeypatch.setattr("openai.OpenAI", FakeOpenAI)
@@ -122,9 +123,33 @@ def test_openai_sends_max_completion_tokens_not_temperature(monkeypatch):
     out = llm.complete_structured(system="s", messages=[], schema=Out,
                                   max_tokens=500, deepseek_temperature=0.4)
     assert out.x == 3 and llm.last_model() == config.OPENAI_MODEL
-    assert got["max_completion_tokens"] == 500
+    assert got["max_completion_tokens"] == llm.OPENAI_MIN_COMPLETION_TOKENS
     assert "temperature" not in got and "max_tokens" not in got
     assert got["response_format"] == {"type": "json_object"}
+
+
+def test_openai_floor_applies_to_small_caller_budget(monkeypatch):
+    keys(monkeypatch, openai="o")
+    got = _fake_openai(monkeypatch)
+    llm.complete_structured(system="s", messages=[], schema=Out, max_tokens=400)
+    assert got["max_completion_tokens"] >= 16000
+    assert "reasoning_effort" not in got
+
+
+@pytest.mark.parametrize("kw", [
+    {"finish": "length"},
+    {"choices": []},
+    {"content": ""},
+    {"content": None},
+])
+@pytest.mark.parametrize("first", ["openai", "deepseek"])
+def test_unusable_openai_style_reply_falls_through(monkeypatch, kw, first):
+    keys(monkeypatch, openai="o", deepseek="d", order=[first, "anthropic"],
+         anthropic="a")
+    _fake_openai(monkeypatch, **kw)
+    monkeypatch.setattr(llm, "_anthropic_structured", lambda *a, **k: Out(x=7))
+    out = llm.complete_structured(system="s", messages=[], schema=Out)
+    assert out.x == 7
 
 
 def test_deepseek_keeps_max_tokens_and_temperature(monkeypatch):

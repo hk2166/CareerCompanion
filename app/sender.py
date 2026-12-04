@@ -27,6 +27,9 @@ from app import (config, drafter, guard, store, gmail_client, mailcheck,
 # Randomized delay between batch sends (seconds). Bursts hurt deliverability.
 SEND_GAP_RANGE = (20, 45)
 
+NO_RESUME_DETAIL = ("no resume to attach: upload your CV in Settings "
+                    "or save one on the Resume page")
+
 DAILY_LIMIT_DETAIL = ("Gmail's daily sending limit reached -- the rest stay "
                       "approved; try again tomorrow")
 
@@ -43,6 +46,15 @@ def _job(draft):
     return store.get_job(draft["job_id"]) if draft.get("job_id") else None
 
 
+def attachment_stem(data=None):
+    """Safe file-name stem for the candidate: the profile or Settings name,
+    else the saved resume's own name, else 'My'."""
+    name = (profiles.candidate_name()
+            or profiles.candidate_name(store.get_settings())
+            or ((data or {}).get("name") or "").strip())
+    return re.sub(r"\W+", "_", name).strip("_") or "My"
+
+
 def _resume_attachment(draft):
     """(pdf_bytes, display_name) for the resume matching this draft's job
     track, rendered fresh from the Resume page (or its seed until something
@@ -57,10 +69,8 @@ def _resume_attachment(draft):
         cv = profiles.uploaded_cv()
         if not cv:
             return None
-        name = profiles.candidate_name(store.get_settings())
-        safe = re.sub(r"\W+", "_", name).strip("_") or "My"
-        return cv.read_bytes(), f"{safe}_Resume{cv.suffix}"
-    display = f"{profiles.candidate_name().replace(' ', '_')}_Resume.pdf"
+        return cv.read_bytes(), f"{attachment_stem()}_Resume{cv.suffix}"
+    display = f"{attachment_stem(data)}_Resume.pdf"
     return resume.render_track_pdf(track, {**data, "phone": ""}), display
 
 
@@ -126,8 +136,7 @@ def send_draft(draft_id):
         return False, f"couldn't prepare send: {e}"
     if attachment is None:
         store.update_draft(draft_id, {"status": "approved"})
-        return False, ("no resume to attach: upload your CV in Settings "
-                       "or save one on the Resume page")
+        return False, NO_RESUME_DETAIL
     if not contact or not (contact.get("email") or "").strip():
         store.update_draft(draft_id, {"status": "failed",
                                       "error": "contact has no email"})
@@ -197,7 +206,7 @@ def send_approved_batch(limit=None, log=None):
 
         approved = store.draft_queue(status="approved", limit=ceiling)
         sent = failed = 0
-        limit_hit = False
+        limit_hit = no_resume = False
         errors = []
         for n, row in enumerate(approved[:ceiling]):
             if n:  # pause between sends, not before the first
@@ -210,6 +219,10 @@ def send_approved_batch(limit=None, log=None):
                 _log(f"  ! {detail}")
                 limit_hit = True
                 break
+            elif detail == NO_RESUME_DETAIL:
+                _log(f"  ! {detail}")
+                no_resume = True
+                break
             else:
                 failed += 1
                 errors.append(f"{row.get('contact_email')}: {detail}")
@@ -219,6 +232,7 @@ def send_approved_batch(limit=None, log=None):
                 "errors": errors[:10],
                 "detail": f"{sent} sent, {failed} failed "
                           f"({already_sent + sent}/{daily_cap} today)"
-                          + (f". {DAILY_LIMIT_DETAIL}" if limit_hit else "")}
+                          + (f". {DAILY_LIMIT_DETAIL}" if limit_hit else "")
+                          + (f". Stopped: {NO_RESUME_DETAIL}" if no_resume else "")}
     finally:
         _batch_lock.release()

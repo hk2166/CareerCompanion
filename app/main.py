@@ -259,7 +259,8 @@ def resume_download(request: Request, track: str):
     """The saved resume for one track -- exactly what gets attached."""
     if track not in resume.TRACKS:
         raise HTTPException(status_code=404)
-    name = f"{profiles.candidate_name().replace(' ', '_')}_Resume_{track}.pdf"
+    data, _ = resume.load()
+    name = f"{sender.attachment_stem(data)}_Resume_{track}.pdf"
     return _pdf_response(resume.render_track_pdf(track), name, download=True)
 
 

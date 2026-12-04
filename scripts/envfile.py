@@ -54,11 +54,9 @@ def set_value(path, key, value):
     path = Path(path)
     if path.exists():
         text = path.read_text()
-        mode = path.stat().st_mode & 0o777
     else:
         example = path.with_name(".env.example")
         text = example.read_text() if example.exists() else ""
-        mode = 0o600  # it will hold secrets
 
     lines = text.splitlines(keepends=True)
     for i, line in enumerate(lines):
@@ -77,7 +75,7 @@ def set_value(path, key, value):
     try:
         with os.fdopen(fd, "w") as f:
             f.write("".join(lines))
-        os.chmod(tmp, mode)
+        os.chmod(tmp, 0o600)  # it holds secrets, whatever it was before
         os.replace(tmp, path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)

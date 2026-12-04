@@ -132,3 +132,11 @@ def test_env_example_ships_empty_secrets():
         assert values[key] == "", f"{key} must be empty in .env.example"
     for key in DEFAULT_KEYS:
         assert values.get(key), f"{key} keeps its default in .env.example"
+
+
+def test_existing_loose_env_is_tightened(tmp_path):
+    path = tmp_path / ".env"
+    path.write_text("A=1\n")
+    path.chmod(0o644)
+    envfile.set_value(path, "A", "2")
+    assert (path.stat().st_mode & 0o777) == 0o600

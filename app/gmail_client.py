@@ -13,6 +13,8 @@ import email.utils
 import mimetypes
 import smtplib
 import ssl
+import threading
+import time
 from email.message import EmailMessage
 from pathlib import Path
 
@@ -76,9 +78,9 @@ def service():
     return build("gmail", "v1", credentials=_credentials(), cache_discovery=False)
 
 
-def _smtp_session():
+def _smtp_session(timeout=30):
     """Context manager-ish: returns a logged-in SMTP connection."""
-    smtp = smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=30)
+    smtp = smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=timeout)
     try:
         smtp.starttls(context=ssl.create_default_context())
         smtp.login(config.SENDER_EMAIL, config.GMAIL_APP_PASSWORD)
@@ -155,7 +157,28 @@ def send_email(*, to, subject, body, sender=None, attachments=None):
         raise RuntimeError(f"Gmail API error {e.status_code}: {e.reason}") from e
 
 
+CHECK_TIMEOUT = 8        # seconds; the dashboard check must not hang a page load
+CHECK_CACHE_SECONDS = 300
+_check_cache = {}        # (method, sender email) -> (expires_at, result)
+_check_lock = threading.Lock()
+
+
 def check_connection():
+    """Cached for CHECK_CACHE_SECONDS: the dashboard calls this on every
+    load, and a fresh SMTP login each time is slow and noisy."""
+    key = (method(), config.SENDER_EMAIL)
+    now = time.monotonic()
+    with _check_lock:
+        hit = _check_cache.get(key)
+        if hit and hit[0] > now:
+            return hit[1]
+    result = _check_connection()
+    with _check_lock:
+        _check_cache[key] = (time.monotonic() + CHECK_CACHE_SECONDS, result)
+    return result
+
+
+def _check_connection():
     """Cheap health check for the dashboard. Returns (ok, detail).
 
     Deliberately does NOT call users.getProfile() -- that method needs a
@@ -174,7 +197,7 @@ def check_connection():
         return False, "not set up"
     try:
         if chosen == "app_password":
-            _quit(_smtp_session())
+            _quit(_smtp_session(timeout=CHECK_TIMEOUT))
             return True, f"{config.SENDER_EMAIL} (app password)"
         creds = _credentials()
         creds.refresh(Request())

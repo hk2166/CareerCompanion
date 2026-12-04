@@ -439,6 +439,11 @@ def draft_messages(*, limit=20, role=None, log=print, stop=None):
     the same pitch is worse than one good message. Never anyone at the
     candidate's own employers, and (by default) only people whose profile shows
     a finished degree and at least a year of experience."""
+    settings = store.get_settings()
+    if not profiles.has_profile(settings):
+        log("Skipping drafting: set up your profile first "
+            "(Settings -> upload your CV).")
+        return
     cfg = load_settings()
     queue = load_queue()
     taken = {_company_key(i["company"]) for i in queue.values()
@@ -457,7 +462,6 @@ def draft_messages(*, limit=20, role=None, log=print, stop=None):
         if len(todo) >= limit:
             break
     recent = [i["message"] for i in sorted(queue.values(), key=lambda i: i["drafted_at"])][-6:]
-    settings = store.get_settings()
     if not todo and cfg["require_experience"]:
         log("Nobody checked qualifies yet. Run Check profiles first.")
         return

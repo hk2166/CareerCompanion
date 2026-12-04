@@ -292,6 +292,10 @@ def insert_jobs(rows):
         with open(path, "r+b") as f:
             f.truncate(good_len)  # drop a crash-truncated last line
             f.seek(good_len)
+            if good_len:
+                f.seek(good_len - 1)
+                if f.read(1) != b"\n":  # last good row lacks its newline
+                    f.write(b"\n")
             f.write("".join(json.dumps(j) + "\n" for j in inserted).encode())
             f.flush()
             os.fsync(f.fileno())
