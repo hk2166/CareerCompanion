@@ -8,7 +8,7 @@ dashboard. Sending lives in app/sender.py.
 import traceback
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from app import config, store, enrich, drafter, profiles
+from app import config, store, enrich, drafter, profiles, starter
 from scraper.fetch import fetch_all, filter_postings
 
 
@@ -36,6 +36,10 @@ def run_pipeline(*, do_enrich=True, do_draft=True, company_limit=25, log=None):
 
     try:
         # ── 1. Fetch ──────────────────────────────────────────────────────
+        try:
+            starter.seed_ats_companies_if_empty(log=_log)
+        except Exception as e:  # a bad starter file must not fail the run
+            _log(f"Could not load starter job boards: {e}")
         _log("Fetching from all sources...")
         ats = store.get_ats_companies()
         raw = fetch_all(ats, log=_log)
