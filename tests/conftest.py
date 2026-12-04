@@ -15,7 +15,7 @@ def isolated_storage(monkeypatch, tmp_path):
     """Default every test to the local backend in a temp dir, so no test can
     reach a real Supabase project even when .env holds real keys."""
     monkeypatch.setattr(config, "SUPABASE_URL", "")
-    monkeypatch.setattr(config, "SUPABASE_SERVICE_KEY", "")
+    monkeypatch.setattr(config, "SUPABASE_SECRET_KEY", "")
     monkeypatch.setattr(store_local, "DB_DIR", tmp_path / "db")
     from app import gmail_client
     gmail_client._check_cache.clear()  # the dashboard's SMTP check is cached

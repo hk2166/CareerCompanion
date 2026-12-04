@@ -11,7 +11,7 @@ from app import config, starter, store_supabase  # noqa: E402
 
 def main():
     if config.storage_backend() != "supabase":
-        sys.exit("Supabase is not configured (set SUPABASE_URL and SUPABASE_SERVICE_KEY in .env).")
+        sys.exit("Supabase is not configured (set SUPABASE_URL and SUPABASE_SECRET_KEY in .env).")
     rows = store_supabase._select_all("ats_companies", "company_name,platform,slug", order="id")
     rows.sort(key=lambda r: (r.get("platform") or "", r.get("slug") or ""))
     starter.STARTER_FILE.parent.mkdir(parents=True, exist_ok=True)

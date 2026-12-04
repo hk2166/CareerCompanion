@@ -499,18 +499,19 @@ step_storage() {
   local url key ref has_url="" has_key=""
   # config also takes the URL from NEXT_PUBLIC_SUPABASE_URL.
   { have SUPABASE_URL || have NEXT_PUBLIC_SUPABASE_URL; } && has_url=1
-  have SUPABASE_SERVICE_KEY && has_key=1
+  # SUPABASE_SERVICE_KEY is the key's old name; config still reads it.
+  { have SUPABASE_SECRET_KEY || have SUPABASE_SERVICE_KEY; } && has_key=1
   if [ -n "$has_url" ] && [ -n "$has_key" ]; then
     say "  Supabase: already set."
     return 0
   fi
   if [ -n "$has_url$has_key" ]; then
-    say "  Only one of SUPABASE_URL and SUPABASE_SERVICE_KEY is set. The app"
+    say "  Only one of SUPABASE_URL and SUPABASE_SECRET_KEY is set. The app"
     say "  needs both (Supabase) or neither (local files)."
   elif local_data_in_use; then
     say "  Local files in data/db (already in use)."
-    say "  To move to Supabase later, set SUPABASE_URL and SUPABASE_SERVICE_KEY"
-    say "  in .env. Existing data isn't moved; Supabase starts empty."
+    say "  To move to Supabase later, paste its .env block (Connect -> Copy"
+    say "  all) into .env. Existing data isn't moved; Supabase starts empty."
     return 0
   else
     say "Your data (jobs, contacts, drafts, sent history) is kept in local files"
@@ -520,21 +521,21 @@ step_storage() {
   if ! yes_no n "Use Supabase? [y/N]"; then
     # Clear a lone value in .env, or the app refuses to start.
     local k
-    for k in SUPABASE_URL NEXT_PUBLIC_SUPABASE_URL SUPABASE_SERVICE_KEY; do
+    for k in SUPABASE_URL NEXT_PUBLIC_SUPABASE_URL SUPABASE_SECRET_KEY \
+        SUPABASE_SERVICE_KEY; do
       [ -z "$(env_get "$k")" ] || env_set "$k" ""
     done
-    if [ -n "$(printenv SUPABASE_URL)$(printenv NEXT_PUBLIC_SUPABASE_URL)$(printenv SUPABASE_SERVICE_KEY)" ]; then
-      warn "SUPABASE_URL or SUPABASE_SERVICE_KEY is exported in your shell."
+    if [ -n "$(printenv SUPABASE_URL)$(printenv NEXT_PUBLIC_SUPABASE_URL)$(printenv SUPABASE_SECRET_KEY)$(printenv SUPABASE_SERVICE_KEY)" ]; then
+      warn "SUPABASE_URL or SUPABASE_SECRET_KEY is exported in your shell."
       warn "Remove it from your shell profile, or the app will refuse to start."
     fi
     say "  Using local files (data/db)."
     return 0
   fi
 
-  say "  You need two things from your Supabase project: the Project URL"
-  say "  (Project Settings -> Data API) and a secret key (Project Settings ->"
-  say "  API Keys). The legacy service_role key also works. (No project yet?"
-  say "  Create one at https://supabase.com/dashboard/projects first.)"
+  say "  In your Supabase project, click Connect: its .env block lists"
+  say "  SUPABASE_URL and SUPABASE_SECRET_KEY. Those two are all the app needs."
+  say "  (No project yet? Create one at https://supabase.com/dashboard/projects.)"
   while :; do
     ask url "  Project URL (https://<ref>.supabase.co):"
     url="${url%/}"
@@ -554,9 +555,9 @@ step_storage() {
     return 0
   fi
   env_set SUPABASE_URL "$url"
-  env_set SUPABASE_SERVICE_KEY "$key"
+  env_set SUPABASE_SECRET_KEY "$key"
   key=""
-  say "  Saved SUPABASE_URL and SUPABASE_SERVICE_KEY."
+  say "  Saved SUPABASE_URL and SUPABASE_SECRET_KEY."
 
   say "  Now create the tables, once:"
   case "$url" in

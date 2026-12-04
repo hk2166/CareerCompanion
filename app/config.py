@@ -59,9 +59,12 @@ def _require(name):
 # under NEXT_PUBLIC_SUPABASE_URL in an existing .env.
 SUPABASE_URL = (os.environ.get("SUPABASE_URL")
                 or os.environ.get("NEXT_PUBLIC_SUPABASE_URL", "")).strip()
-# Service-role key: server-side only, bypasses row-level security. Never ship
-# this to a browser -- this app never sends it past the backend.
-SUPABASE_SERVICE_KEY = os.environ.get("SUPABASE_SERVICE_KEY", "").strip()
+# Secret key (sb_secret_..., from Supabase's "Copy all" .env block): server-side
+# only, bypasses row-level security, never sent past the backend. The block's
+# SUPABASE_PUBLISHABLE_KEY and SUPABASE_JWKS_URL aren't used. SUPABASE_SERVICE_KEY
+# is the old name, still read so existing deployments keep working.
+SUPABASE_SECRET_KEY = (os.environ.get("SUPABASE_SECRET_KEY")
+                       or os.environ.get("SUPABASE_SERVICE_KEY", "")).strip()
 
 # --- AI providers (app/llm.py tries them in LLM_ORDER, skipping any without a key)
 ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "").strip()
@@ -116,12 +119,12 @@ def storage_backend():
     """'supabase' when both Supabase variables are set, 'local' when neither
     is. Exactly one set is a mistake worth a clear error, not a silent
     fallback to local files."""
-    if SUPABASE_URL and SUPABASE_SERVICE_KEY:
+    if SUPABASE_URL and SUPABASE_SECRET_KEY:
         return "supabase"
     if SUPABASE_URL:
-        missing, present = "SUPABASE_SERVICE_KEY", "SUPABASE_URL"
-    elif SUPABASE_SERVICE_KEY:
-        missing, present = "SUPABASE_URL", "SUPABASE_SERVICE_KEY"
+        missing, present = "SUPABASE_SECRET_KEY", "SUPABASE_URL"
+    elif SUPABASE_SECRET_KEY:
+        missing, present = "SUPABASE_URL", "SUPABASE_SECRET_KEY"
     else:
         return "local"
     raise RuntimeError(
@@ -130,8 +133,8 @@ def storage_backend():
 
 
 def require_supabase():
-    if not SUPABASE_URL or not SUPABASE_SERVICE_KEY:
+    if not SUPABASE_URL or not SUPABASE_SECRET_KEY:
         raise RuntimeError(
-            "SUPABASE_URL and SUPABASE_SERVICE_KEY must be set. See SETUP.md step 4."
+            "SUPABASE_URL and SUPABASE_SECRET_KEY must be set. See SETUP.md step 4."
         )
-    return SUPABASE_URL, SUPABASE_SERVICE_KEY
+    return SUPABASE_URL, SUPABASE_SECRET_KEY

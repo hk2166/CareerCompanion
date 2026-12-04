@@ -92,13 +92,11 @@ shell also wins over the same key in `.env` when the app starts.
   in plain JSON files under `data/db/`. Nothing else to set up.
 - **Yes:** a free hosted Postgres database instead. Create a project at
   [supabase.com/dashboard/projects](https://supabase.com/dashboard/projects),
-  then copy just two things:
-  - the **Project URL** (`https://<ref>.supabase.co`, under **Project
-    Settings -> Data API**) -> `SUPABASE_URL`
-  - a **secret key** (`sb_secret_...`, under **Project Settings -> API
-    Keys**) -> `SUPABASE_SERVICE_KEY`. The legacy `service_role` key also
-    works; the publishable or anon key does not. It bypasses row-level
-    security, so it stays on your machine.
+  then click **Connect** in it. Its `.env` block has the two values the app
+  needs, `SUPABASE_URL` and `SUPABASE_SECRET_KEY` (`sb_secret_...`): enter
+  them when setup asks, or paste the whole block ("Copy all") into `.env`.
+  The publishable key and JWKS URL in that block are ignored. The secret key
+  bypasses row-level security, so it stays on your machine.
 
   Setup then opens your project's SQL editor and (on a Mac) puts
   `supabase_schema.sql` on the clipboard: paste it, click **Run**, and wait for
@@ -225,7 +223,7 @@ Fill in `.env` (every secret starts empty; the comments show the format):
 | Variable | Needed? | See |
 |---|---|---|
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY` | at least one | step 3 |
-| `SUPABASE_URL` + `SUPABASE_SERVICE_KEY` | both or neither | step 4 |
+| `SUPABASE_URL` + `SUPABASE_SECRET_KEY` | both or neither | step 4 |
 | `ENRICH_API_KEY` | to send anything | step 5 |
 | `PROSPEO_API_KEY` | optional | step 5 |
 | `SENDER_EMAIL` + `GMAIL_APP_PASSWORD` | to send (app password route) | step 6 |
@@ -252,7 +250,7 @@ Then `./start.sh`, or `.venv/bin/uvicorn app.main:app --reload --port 8000`.
 | "No Python 3.11 or 3.12 found" | Install one (step 1), then run `./setup.sh` again. |
 | "Gmail rejected the App Password" | Check 2-Step Verification is on, create a new app password at [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords), and run `./setup.sh` again. If Google won't let you create one, your Workspace admin has turned them off: use option 2 (Google Cloud) in step 6. |
 | "Gmail's daily sending limit reached" | Gmail caps how much one account sends per day. The batch stops and the rest stay approved; send them tomorrow. Lower the daily send cap in Settings so you stay under it. |
-| "SUPABASE_URL is set but SUPABASE_SERVICE_KEY is empty" (or the other way round) | Storage needs both Supabase values or neither. Fill in the missing one, or run `./setup.sh` and answer N at step 4, which clears the lone value. If it's exported in your shell, remove it from your shell profile. |
+| "SUPABASE_URL is set but SUPABASE_SECRET_KEY is empty" (or the other way round) | Storage needs both Supabase values or neither. Fill in the missing one, or run `./setup.sh` and answer N at step 4, which clears the lone value. If it's exported in your shell, remove it from your shell profile. |
 | Dashboard says "Start here: upload your CV in Settings" | No profile yet. Settings -> upload your CV -> check the fields -> **Save**. Nothing is drafted until then. |
 | "Configuration missing" page | It names what's missing. Run `./setup.sh`, or set it in `.env`, then restart `./start.sh`. |
 | A key in `.env` seems to be ignored | The same variable is exported in your shell, and that wins. Setup points this out; remove it from your shell profile or make them match. |

@@ -18,6 +18,7 @@ from fastapi import FastAPI, Request, Form, File, UploadFile, HTTPException
 from fastapi.responses import (HTMLResponse, RedirectResponse, JSONResponse, Response,
                                FileResponse)
 from fastapi.templating import Jinja2Templates
+from postgrest.exceptions import APIError
 
 from app import (config, store, sender, gmail_client, cv_parser, profiles, llm,
                  resume, export)
@@ -47,6 +48,28 @@ def config_error_handler(request: Request, exc: RuntimeError):
         return JSONResponse({"error": str(exc)}, status_code=503)
     return templates.TemplateResponse(
         request, "needs_setup.html", {"detail": str(exc)}, status_code=503)
+
+
+@app.exception_handler(APIError)
+def db_error_handler(request: Request, exc: APIError):
+    """A new Supabase project has no tables until supabase_schema.sql runs
+    once (PGRST205: table not in the schema cache). Say how, instead of a
+    500 on every page. Other database errors keep the normal 500."""
+    if exc.code != "PGRST205":
+        raise exc
+    host = urlparse(config.SUPABASE_URL).hostname or ""
+    ref = host.split(".")[0] if host.endswith(".supabase.co") else ""
+    sql_url = (f"https://supabase.com/dashboard/project/{ref}/sql/new" if ref
+               else "https://supabase.com/dashboard/projects")
+    if not _wants_html(request):
+        return JSONResponse({"error": "Supabase has no tables yet: run "
+                             f"supabase_schema.sql in {sql_url}"}, status_code=503)
+    return templates.TemplateResponse(request, "needs_setup.html", {
+        "title": "Create the tables",
+        "detail": exc.message,
+        "no_tables": True,
+        "sql_url": sql_url,
+    }, status_code=503)
 
 
 @app.exception_handler(httpx.TransportError)

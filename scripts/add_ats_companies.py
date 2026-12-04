@@ -16,7 +16,7 @@ The slug is the company id in a board URL, e.g.
     boards.greenhouse.io/SLUG   jobs.lever.co/SLUG   jobs.ashbyhq.com/SLUG
 
 Lines starting with # are ignored. Safe to re-run -- rows upsert on
-(platform, slug). Requires SUPABASE_URL + SUPABASE_SERVICE_KEY in the env.
+(platform, slug). Requires SUPABASE_URL + SUPABASE_SECRET_KEY in the env.
 """
 
 import concurrent.futures

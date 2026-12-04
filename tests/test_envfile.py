@@ -116,7 +116,7 @@ def test_cli_rejects_multiline_stdin(tmp_path):
 # read as "already set" (setup would skip the question), and a placeholder
 # Supabase pair would switch storage to a project that doesn't exist.
 SECRET_KEYS = [
-    "SUPABASE_URL", "SUPABASE_SERVICE_KEY", "ANTHROPIC_API_KEY",
+    "SUPABASE_URL", "SUPABASE_SECRET_KEY", "ANTHROPIC_API_KEY",
     "OPENAI_API_KEY", "DEEPSEEK_API_KEY", "ENRICH_API_KEY", "PROSPEO_API_KEY",
     "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REFRESH_TOKEN",
     "SENDER_EMAIL", "GMAIL_APP_PASSWORD",
