@@ -23,7 +23,9 @@ From this folder, in Terminal:
 Then upload your CV in **Settings**; the dashboard links to it.
 
 `setup.sh` is safe to run again at any time. Finished steps are skipped, and a
-value already in `.env` is never overwritten (edit `.env` to change one).
+real value already in `.env` is never overwritten (edit `.env` to change one;
+setup only clears a placeholder, a lone Supabase value or leftover OAuth
+values, and only on purpose).
 Keys and passwords are typed hidden and never printed back. If you stop
 halfway, or press Ctrl-C, run it again to pick up where you left off.
 
@@ -76,6 +78,7 @@ order set by `LLM_ORDER` (default `anthropic,openai,deepseek`).
 | DeepSeek | [platform.deepseek.com/api_keys](https://platform.deepseek.com/api_keys) | `DEEPSEEK_API_KEY` |
 
 All three are prepaid: add a little credit under Billing on a new account.
+To add another AI provider later, edit `.env`.
 
 A key you already export in your shell (in `~/.zshrc` or `~/.bashrc`, say)
 counts: setup says it found it there and doesn't ask. A key exported in the
@@ -98,8 +101,7 @@ shell also wins over the same key in `.env` when the app starts.
   `supabase_schema.sql` on the clipboard: paste it, click **Run**, and wait for
   "Success". Safe to re-run on an existing database.
 
-Switching later doesn't move data between the two: each starts empty, apart
-from the starter list of job boards.
+Switching later doesn't move data between the two: each starts empty.
 
 ### Step 5: contacts (enrich.so, and optionally Prospeo)
 
@@ -109,6 +111,8 @@ from the starter list of job boards.
   you skip it.
 - **Prospeo** (`PROSPEO_API_KEY`, from [prospeo.io](https://prospeo.io)) is an
   optional second source when enrich.so finds nobody.
+
+To add Prospeo or another key later, edit `.env`.
 
 ### Step 6: Gmail
 

@@ -122,9 +122,9 @@ def test_find_emails_writes_results_into_the_csv(tmp_out, monkeypatch):
 
 
 def test_draft_is_greeting_intro_ask_and_retries_once(monkeypatch):
-    replies = iter([outreach.DmDraft(intro="I hope you're doing well. I built Sahayak.",
+    replies = iter([outreach.DmDraft(intro="I hope you're doing well. I built StudyBuddy.",
                                      ask="Open to a chat?"),
-                    outreach.DmDraft(intro="Saw you're building A. I built Sahayak, a tutor bot.",
+                    outreach.DmDraft(intro="Saw you're building A. I built StudyBuddy, a tutor bot.",
                                      ask="Do you take interns?")])
     monkeypatch.setattr(llm, "complete_structured", lambda **kw: next(replies))
     row = {"name": "ANN ALPHA", "headline": "Founder at A", "company_guess": "A",

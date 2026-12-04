@@ -58,7 +58,7 @@
 
 <div class="rz-top">
   <h1>Resume</h1>
-  <span id="status" class="rz-status">{% if source == 'seed' %}Loaded from your original PDFs, not saved yet{% else %}Saved{% endif %}</span>
+  <span id="status" class="rz-status">{% if source == 'seed' %}Loaded from your original PDFs, not saved yet{% elif source == 'template' %}Empty template, not saved yet{% else %}Saved{% endif %}</span>
   <span class="spacer" style="flex:1"></span>
   <button class="ghost" id="undoBtn" title="Restore the version before your last save">Undo last save</button>
   <a class="btn ghost" id="dlBtn" href="#">Download saved PDF</a>

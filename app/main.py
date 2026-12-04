@@ -150,6 +150,9 @@ def export_csv(request: Request):
     )
 
 
+templates.env.globals["owner_profile"] = lambda: (config.PROFILE_DIR / "profile.json").exists()
+
+
 @app.get("/settings", response_class=HTMLResponse)
 def settings_page(request: Request, saved: int = 0):
     return templates.TemplateResponse(request, "settings.html", {"s": store.get_settings(), "saved": bool(saved),

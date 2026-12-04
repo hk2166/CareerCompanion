@@ -157,3 +157,17 @@ def test_linkedin_drafting_skipped_without_profile(fresh, monkeypatch):
     logs = []
     assert outreach.draft_messages(log=logs.append) is None
     assert any("profile" in m for m in logs)
+
+
+def test_settings_page_marks_required_fields_without_profile(fresh):
+    from fastapi.testclient import TestClient
+    from app import main
+    html = TestClient(main.app).get("/settings").text
+    assert "Your name (required)" in html and "Extra background (required)" in html
+    assert ".doc," not in html and "DeepSeek" not in html
+
+
+def test_resume_page_says_template_is_not_saved(fresh):
+    from fastapi.testclient import TestClient
+    from app import main
+    assert "Empty template, not saved yet" in TestClient(main.app).get("/resume").text

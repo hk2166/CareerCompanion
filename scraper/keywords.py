@@ -5,7 +5,7 @@
 # title hit.
 #
 # Mission: early-career (internship / new-grad / entry-level / junior)
-# ENGINEERING roles for Your Name -- a B.Tech AI/ML student who applies
+# ENGINEERING roles for the candidate -- an early-career engineer who applies
 # across five tracks, each with its own resume:
 #     dev       -> software / backend / frontend / full-stack (Resume-Dev)
 #     ai_ml     -> ML / AI / computer-vision / LLM / NLP       (Resume-AI&ML)

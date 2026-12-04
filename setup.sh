@@ -6,7 +6,8 @@
 # It walks through eight short steps: an older copy to import, Python, the
 # packages, AI keys, storage, contacts, Gmail and (optionally) LinkedIn.
 # Safe to re-run: anything already done is skipped, and a value already in
-# .env is never overwritten (edit .env to change one).
+# .env is never overwritten (edit .env to change one). Setup only clears a
+# placeholder, a lone Supabase value or leftover OAuth values, on purpose.
 #
 # Secrets are typed hidden, saved to .env through scripts/envfile.py on
 # stdin, and never printed or passed as command-line arguments.

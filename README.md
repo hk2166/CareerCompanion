@@ -46,7 +46,7 @@ companies you want with
 ## Resume editor
 
 The **Resume** page in the dashboard edits your resume live: the form is on the
-left, and the real PDF, in the same LaTeX-style template as `profile/`,
+left, and the real PDF, in a clean one-page resume template,
 re-renders on the right as you type. One master list of experience, projects,
 certifications and skills feeds all five track variants. Tick an item to put
 it on a track, use the arrows to reorder, and write `**bold**` for bold text.

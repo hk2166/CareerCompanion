@@ -7,16 +7,16 @@ from app.guard import (verify_draft, reviewer_note, feedback_message,
                        outgoing_problems, posting_terms)
 
 SOURCE = (
-    "AI/ML engineer. Fine-tuned YOLOv8 on ~4,000 images to 91.4% mAP@0.5, "
-    "ONNX INT8 gave up to 4x CPU speedup. Built LiveSync aggregating 48+ "
-    "sources. B.Tech AI/ML student, 2024-2028.\n"
+    "AI/ML engineer. Fine-tuned YOLOv8 on ~4,000 images to 88.2% mAP@0.5, "
+    "ONNX INT8 gave up to 4x CPU speedup. Built FeedMerge aggregating 30+ "
+    "sources. B.Sc. Computer Science student, 2022-2026.\n"
     "Machine Learning Engineer Intern\nAcme AI"
 )
 
 GOOD_BODY = (
     "Hi Jo,\n\n"
     "I'm applying for the Machine Learning Engineer Intern role at Acme AI. "
-    "I recently fine-tuned YOLOv8 to 91.4% mAP@0.5 and got a 4x CPU speedup "
+    "I recently fine-tuned YOLOv8 to 88.2% mAP@0.5 and got a 4x CPU speedup "
     "with ONNX INT8 quantization, which looks close to what your team works on.\n\n"
     "Happy to share my resume if useful.\n\n"
     "Asha"
@@ -37,14 +37,14 @@ def test_clean_draft_passes():
 # ── Fabrication (hard) ─────────────────────────────────────────────────────
 
 def test_invented_number_flagged():
-    body = GOOD_BODY.replace("91.4%", "97.2%")
+    body = GOOD_BODY.replace("88.2%", "97.2%")
     hard, _ = _check("ML intern", body)
     assert any("97.2" in v for v in hard)
 
 
 def test_numbers_from_source_allowed_across_formatting():
     # 4,000 in draft vs ~4,000 in source -- comma/format differences must not flag.
-    body = GOOD_BODY.replace("to 91.4% mAP@0.5", "on 4,000 images to 91.4% mAP@0.5")
+    body = GOOD_BODY.replace("to 88.2% mAP@0.5", "on 4,000 images to 88.2% mAP@0.5")
     hard, _ = _check("ML intern", body)
     assert hard == []
 
@@ -167,7 +167,7 @@ def test_no_employers_arg_backward_compatible():
 # ── Links and phone number (also re-checked right before sending) ─────────
 
 KNOWN = ["https://github.com/ashaverma-dev", "https://www.linkedin.com/in/ashaverma/",
-         "https://github.com/ashaverma-dev/Sahayak", "https://www.asha.example.com/"]
+         "https://github.com/ashaverma-dev/StudyBuddy", "https://www.asha.example.com/"]
 PHONE = "+15555550123"
 
 
@@ -179,7 +179,7 @@ def test_invented_github_profile_is_blocked():
 
 @pytest.mark.parametrize("text", [
     "My GitHub is github.com/ashaverma-dev.",
-    "Code: https://GitHub.com/ashaverma-dev/Sahayak.git and www.linkedin.com/in/ashaverma",
+    "Code: https://GitHub.com/ashaverma-dev/StudyBuddy.git and www.linkedin.com/in/ashaverma",
     "Portfolio: https://asha.example.com",
     "Built with React.js and Node.js, posting at jobs.lever.co/acme/123",
 ])

@@ -8,15 +8,15 @@ from app.config import ROOT
 
 
 FAKE_REPOS = [
-    {"name": "PixaByte", "fork": False, "language": "Python",
-     "stargazers_count": 3, "topics": ["fastapi", "esp32"],
-     "description": "Video to ESP32 frames", "html_url": "https://github.com/ashaverma-dev/PixaByte"},
+    {"name": "PixelPipe", "fork": False, "language": "Python",
+     "stargazers_count": 3, "topics": ["fastapi", "video"],
+     "description": "Streams video frames to a display", "html_url": "https://github.com/ashaverma-dev/PixelPipe"},
     {"name": "some-fork", "fork": True, "language": "C",
      "stargazers_count": 0, "topics": [], "description": "",
      "html_url": "https://github.com/ashaverma-dev/some-fork"},
-    {"name": "LiveSync", "fork": False, "language": "TypeScript",
+    {"name": "FeedMerge", "fork": False, "language": "TypeScript",
      "stargazers_count": 0, "topics": [], "description": None,
-     "html_url": "https://github.com/ashaverma-dev/LiveSync"},
+     "html_url": "https://github.com/ashaverma-dev/FeedMerge"},
 ]
 
 
@@ -35,7 +35,7 @@ def test_sync_replaces_only_marker_block(tmp_path, monkeypatch):
     assert "Hand-written intro stays." in text
     assert "Hand-written outro stays too." in text
     assert "old generated stuff" not in text
-    assert "PixaByte" in text and "LiveSync" in text
+    assert "PixelPipe" in text and "FeedMerge" in text
     assert "some-fork" not in text  # forks excluded
 
 

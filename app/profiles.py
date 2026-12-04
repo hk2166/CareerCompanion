@@ -70,16 +70,39 @@ def candidate_name(settings=None):
     return (load_profile().get("name") or "").strip()
 
 
+def _resume_facts():
+    """Project names and schools from the owner's resume.json, read at call
+    time, so a copy of this project can be scanned for them without any of
+    them being written down in a shipped file."""
+    try:
+        data = json.loads((config.PROFILE_DIR / "resume.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(data, dict):
+        return []
+    found = []
+    for item in data.get("projects") or []:
+        name = (item.get("name") or "") if isinstance(item, dict) else ""
+        found += [name, re.split(r"\s+[-\u2013\u2014]\s+", name)[0]]
+    for item in data.get("education") or []:
+        school = (item.get("school") or "") if isinstance(item, dict) else ""
+        found += [school, re.sub(r"\s*\(.*?\)", "", school)]
+        if school.startswith("Indian Institute of Technology "):
+            found.append("IIT " + school[len("Indian Institute of Technology "):])
+    return [s.strip() for s in found if len(s.strip()) >= 4]
+
+
 def private_strings():
     """Strings that identify the candidate: name, name parts of 4+ chars,
-    employers, GitHub username and anything in profile.json's
-    private_strings. De-duplicated, order kept."""
+    employers, GitHub username, anything in profile.json's private_strings,
+    and the project names and schools in resume.json. De-duplicated, order kept."""
     p = load_profile()
     name = (p.get("name") or "").strip()
     found = [name] + [w for w in re.split(r"\s+", name) if len(w) >= 4]
     found += employers()
     found.append(github_username())
     found += [s for s in p.get("private_strings") or [] if isinstance(s, str)]
+    found += _resume_facts()
     return list(dict.fromkeys(s for s in found if s))
 
 

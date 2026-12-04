@@ -75,8 +75,8 @@ BANNED_PHRASES = [
 # concurrency while naming only one employer), and every confirmed bypass
 # class below has a pattern. A rare false positive just costs one redraft;
 # a false negative leaks the secret. Innocent controls that must NOT match:
-# "Previously at Contoso I built...", "Outside work I built PixaByte",
-# "a parallel Data Science program at IIT Madras".
+# "Previously at Contoso I built...", "Outside work I built PixelPipe",
+# "a parallel Data Science program at Example Open University".
 _CONCURRENCY_PATTERNS = [
     # counted roles, with intervening words: "two internships", "both of my
     # internships", "my two teams", "2 internships", "several roles"
@@ -116,7 +116,7 @@ _MARKDOWN_RE = re.compile(r"\*\*|__|```|^#{1,3} |^[-*•] ", re.MULTILINE)
 
 _EM_EN_DASH_RE = re.compile(r"[–—]")  # – —
 
-# Number-ish tokens: 91.4%, 4,000, 48+, 3. Ignores bare 4-digit years handled
+# Number-ish tokens: 88.2%, 4,000, 30+, 3. Ignores bare 4-digit years handled
 # separately below.
 _NUMBER_RE = re.compile(r"\d[\d,.]*%?")
 
@@ -247,7 +247,7 @@ def grounding_problem(text, terms):
 
 
 def _digits_key(token):
-    """'4,000' -> '4000', '91.4%' -> '91.4' -- so formatting differences
+    """'4,000' -> '4000', '88.2%' -> '88.2' -- so formatting differences
     between draft and source don't cause false fabrication flags."""
     return token.replace(",", "").rstrip("%").rstrip(".")
 

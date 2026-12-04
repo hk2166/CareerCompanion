@@ -3,7 +3,7 @@
 {% block body %}
 
 <h1>Settings</h1>
-<p class="sub">Optional. Drafting already uses your five per-role resumes automatically (dev, AI/ML, data, robotics, startup), picking the one that fits each job. Anything you add here layers on top: a name or headline override, extra background the resumes don't cover, and tone. DeepSeek never invents experience.</p>
+<p class="sub">Optional. Drafting already uses your five per-role resumes automatically (dev, AI/ML, data, robotics, startup), picking the one that fits each job. Anything you add here layers on top: a name or headline override, extra background the resumes don't cover, and tone. The AI never invents experience.</p>
 
 {% if saved %}<div class="banner ok">Saved.</div>{% endif %}
 {% if cv_notice %}<div class="banner ok">{{ cv_notice }}</div>{% endif %}
@@ -12,29 +12,29 @@
 <div class="panel">
   <strong style="font-size:14px">Fill from a CV</strong>
   <p class="muted" style="font-size:13px; margin:6px 0 12px">
-    Upload a resume (PDF, DOCX, or TXT) and DeepSeek will read it and fill in
+    Upload a resume (PDF, DOCX, or TXT) and the AI will read it and fill in
     your name, headline, and background below. Nothing is saved automatically
     — review what it extracted and click Save yourself when it looks right.
   </p>
   <form method="post" action="/settings/upload-cv" enctype="multipart/form-data" class="row">
-    <input type="file" name="cv_file" accept=".pdf,.docx,.doc,.txt" required style="width:auto; flex:1">
+    <input type="file" name="cv_file" accept=".pdf,.docx,.txt" required style="width:auto; flex:1">
     <button type="submit">Extract from CV</button>
   </form>
 </div>
 
 <div class="panel">
 <form method="post" action="/settings">
-  <label>Your name (optional override)</label>
+  <label>{% if owner_profile() %}Your name (optional override){% else %}Your name (required){% endif %}</label>
   <input type="text" name="sender_name" value="{{ s.sender_name or '' }}"
          placeholder="Your Name">
 
   <label>Headline override (optional, one line)</label>
   <input type="text" name="sender_headline" value="{{ s.sender_headline or '' }}"
-         placeholder="AI/ML engineer and B.Tech student, ships CV and LLM projects">
+         placeholder="Software engineer who ships web and data projects">
 
-  <label>Extra background (optional) — added on top of the per-role resumes, for anything they don't cover.</label>
+  <label>{% if owner_profile() %}Extra background (optional) — added on top of your resume profile, for anything it doesn't cover.{% else %}Extra background (required) — your experience, projects and skills, in your own words.{% endif %}</label>
   <textarea name="resume_summary" rows="10"
-            placeholder="Anything extra you want DeepSeek to be able to mention that isn't already in your resumes. Leave blank to rely on the per-role resumes alone.">{{ s.resume_summary or '' }}</textarea>
+            placeholder="Projects, tools, results and anything else the emails may mention.">{{ s.resume_summary or '' }}</textarea>
 
   <label>Tone instructions (optional)</label>
   <textarea name="tone_instructions" rows="4"

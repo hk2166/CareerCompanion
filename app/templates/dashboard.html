@@ -3,7 +3,7 @@
 {% block body %}
 
 <h1>Dashboard</h1>
-<p class="sub">Fetch jobs, find CEO / CTO / HR contacts, let DeepSeek draft, then review before anything sends.</p>
+<p class="sub">Fetch jobs, find CEO / CTO / HR contacts, let the AI draft, then review before anything sends.</p>
 
 {% if not profile_set %}
 <div class="banner bad">
@@ -63,7 +63,7 @@
       <input type="checkbox" name="do_enrich" checked style="width:auto"> Enrich contacts
     </label>
     <label class="row" style="margin:0; gap:6px">
-      <input type="checkbox" name="do_draft" checked style="width:auto"> Draft with DeepSeek
+      <input type="checkbox" name="do_draft" checked style="width:auto"> Draft with AI
     </label>
     <button type="submit" {% if run_state.running %}disabled{% endif %}>
       {% if run_state.running %}Running...{% else %}Run now{% endif %}

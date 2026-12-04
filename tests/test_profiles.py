@@ -26,3 +26,16 @@ def test_owner_resume_files_exist():
     files = json.loads((Path(ROOT) / "profile" / "profile.json").read_text())["resume_files"]
     for track, rel in files.items():
         assert (Path(ROOT) / rel).is_file(), f"{track}: missing {rel}"
+
+
+def test_private_strings_include_resume_projects_and_schools(tmp_path, monkeypatch):
+    import json
+    from app import config
+    (tmp_path / "resume.json").write_text(json.dumps({
+        "projects": [{"name": "Zebra Tracker - field kit"}],
+        "education": [{"school": "Indian Institute of Technology Delhi"},
+                      {"school": "Example College (EC)"}]}))
+    monkeypatch.setattr(config, "PROFILE_DIR", tmp_path)
+    found = profiles.private_strings()
+    assert "Zebra Tracker - field kit" in found and "Zebra Tracker" in found
+    assert "IIT Delhi" in found and "Example College" in found
