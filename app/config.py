@@ -35,7 +35,23 @@ def _load_env_file():
         os.environ.setdefault(key, value)
 
 
+def _env_file_mtime():
+    try:
+        return ENV_FILE.stat().st_mtime
+    except OSError:
+        return None
+
+
 _load_env_file()
+_ENV_MTIME_AT_START = _env_file_mtime()
+
+
+def env_changed_since_start():
+    """True when .env was edited after this process read it. Settings come
+    from the environment once, at startup (the app never writes .env), so
+    the edit only takes effect after a restart."""
+    now = _env_file_mtime()
+    return now is not None and now != _ENV_MTIME_AT_START
 
 # Where the local JSON backend (app/store_local.py) keeps its files.
 # The candidate's own files (profile.json, resume, memory, CV PDFs).

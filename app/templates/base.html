@@ -159,6 +159,11 @@
   </nav>
 </header>
 <main>
+{% if env_changed() %}
+<div class="banner warn">.env changed after the app started, so the page below
+  still shows the old settings. Restart the app to use the new ones: press
+  Ctrl-C where it's running, then run <code>./start.sh</code>.</div>
+{% endif %}
 {% block body %}{% endblock %}
 </main>
 <footer style="padding:1rem 1.5rem;font-size:.8rem;opacity:.6">Data: {{ storage_label() }}</footer>

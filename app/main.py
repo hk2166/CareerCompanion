@@ -24,6 +24,7 @@ BASE_DIR = Path(__file__).resolve().parent
 app = FastAPI(title="Job Outreach Pipeline")
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 templates.env.globals["storage_label"] = store.backend_label
+templates.env.globals["env_changed"] = config.env_changed_since_start
 
 
 def _wants_html(request: Request):
