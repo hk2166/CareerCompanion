@@ -113,6 +113,19 @@ def test_shell_exported_key_counts_as_set(bash, tmp_path):
     assert "from-the-shell" not in result.stdout + result.stderr
 
 
+@pytest.mark.parametrize("bash", BASHES)
+def test_publishable_supabase_key_is_refused(bash, tmp_path):
+    # The publishable key can't bypass row-level security; ask again for
+    # the secret one, and never echo either key.
+    env = _clean_env(tmp_path)
+    result = _sourced(bash, 'ask_supabase_key k; echo "got:${k:0:10}"',
+                      input="sb_publishable_abc123\nsb_secret_xyz789\n", env=env)
+    assert "publishable key" in result.stdout
+    assert result.stdout.splitlines()[-1] == "got:sb_secret_"
+    out = result.stdout + result.stderr
+    assert "abc123" not in out and "xyz789" not in out
+
+
 @pytest.mark.skipif(not shutil.which("shellcheck"), reason="shellcheck not installed")
 def test_shellcheck_clean():
     result = subprocess.run(["shellcheck", "setup.sh", "start.sh"], cwd=ROOT,

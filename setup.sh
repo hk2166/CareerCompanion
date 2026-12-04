@@ -477,6 +477,23 @@ local_data_in_use() {
   [ -d "$ROOT/data/db" ] && [ -n "$(ls -A "$ROOT/data/db" 2>/dev/null)" ]
 }
 
+# ask_supabase_key VAR: asks for the project's secret key (hidden) and asks
+# again if the publishable key is pasted, which can't bypass row-level security.
+ask_supabase_key() {
+  local __sb_key
+  while :; do
+    ask_secret __sb_key "  Secret key (starts with sb_secret_; hidden):"
+    case "$__sb_key" in
+      sb_publishable_*)
+        say "  That's the publishable key. This app needs a secret key:" \
+          "Project Settings -> API Keys -> Secret keys." ;;
+      *) break ;;
+    esac
+  done
+  printf -v "$1" '%s' "$__sb_key"
+  __sb_key=""
+}
+
 step_storage() {
   header 4 "Storage"
   local url key ref has_url="" has_key=""
@@ -514,7 +531,9 @@ step_storage() {
     return 0
   fi
 
-  say "  In your Supabase project: Project Settings -> API. (No project yet?"
+  say "  You need two things from your Supabase project: the Project URL"
+  say "  (Project Settings -> Data API) and a secret key (Project Settings ->"
+  say "  API Keys). The legacy service_role key also works. (No project yet?"
   say "  Create one at https://supabase.com/dashboard/projects first.)"
   while :; do
     ask url "  Project URL (https://<ref>.supabase.co):"
@@ -523,12 +542,12 @@ step_storage() {
       "") break ;;
       https://supabase.com/*|https://app.supabase.com/*)
         say "  That's the dashboard's address. The project URL is under" \
-          "Project Settings -> API and looks like https://<ref>.supabase.co" ;;
+          "Project Settings -> Data API and looks like https://<ref>.supabase.co" ;;
       https://*) break ;;
       *) say "  The project URL starts with https://" ;;
     esac
   done
-  ask_secret key "  service_role key (hidden; not the anon key):"
+  ask_supabase_key key
   if [ -z "$url" ] || [ -z "$key" ]; then
     key=""
     say "  Both are needed, so nothing was saved. Using local files (data/db)."

@@ -92,10 +92,13 @@ shell also wins over the same key in `.env` when the app starts.
   in plain JSON files under `data/db/`. Nothing else to set up.
 - **Yes:** a free hosted Postgres database instead. Create a project at
   [supabase.com/dashboard/projects](https://supabase.com/dashboard/projects),
-  then in **Project Settings -> API** copy:
-  - the **Project URL** (`https://<ref>.supabase.co`) -> `SUPABASE_URL`
-  - the **service_role** key, not the anon key -> `SUPABASE_SERVICE_KEY`.
-    It bypasses row-level security, so it stays on your machine.
+  then copy just two things:
+  - the **Project URL** (`https://<ref>.supabase.co`, under **Project
+    Settings -> Data API**) -> `SUPABASE_URL`
+  - a **secret key** (`sb_secret_...`, under **Project Settings -> API
+    Keys**) -> `SUPABASE_SERVICE_KEY`. The legacy `service_role` key also
+    works; the publishable or anon key does not. It bypasses row-level
+    security, so it stays on your machine.
 
   Setup then opens your project's SQL editor and (on a Mac) puts
   `supabase_schema.sql` on the clipboard: paste it, click **Run**, and wait for
@@ -257,7 +260,7 @@ Then `./start.sh`, or `.venv/bin/uvicorn app.main:app --reload --port 8000`.
 | `access_denied` during Google sign-in | Your address isn't a test user and the app isn't published (step 6, option 2, Audience). |
 | Google sending worked, now `invalid_grant` | The app was left in Testing, where sign-ins expire after 7 days. **Publish app** on the Audience page, then run `./setup.sh` again. |
 | No refresh token returned | Google issues one only on first consent. Remove the app at [myaccount.google.com/permissions](https://myaccount.google.com/permissions) and try again. |
-| 0 jobs fetched, or very few | Add company boards with `scripts/add_ats_companies.py` (see First run). With Supabase, check the key is the `service_role` one. |
+| 0 jobs fetched, or very few | Add company boards with `scripts/add_ats_companies.py` (see First run). With Supabase, check the key is a secret key (`sb_secret_...`) or the legacy `service_role` one, not the publishable key. |
 | Jobs fetched but 0 matched | The filter is deliberately strict (early-career engineering). Tune `scraper/keywords.py`, then run `.venv/bin/python -m pytest -q`. |
 | Contacts are all `careers@` | Normal for small companies with no named person found. Still worth sending, lower priority. |
 
@@ -278,7 +281,7 @@ redeploy). Start command:
 
 - `.env`, `client_secret*.json` and `data/` are gitignored and never go into a
   shared zip. `setup.sh` creates `.env` readable only by you.
-- The Supabase `service_role` key bypasses row-level security: backend only.
+- The Supabase secret key (or legacy `service_role` key) bypasses row-level security: backend only.
 - An app password or Google refresh token can send mail as you until you
   revoke it at [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords)
   or [myaccount.google.com/permissions](https://myaccount.google.com/permissions).
