@@ -84,7 +84,7 @@ def dashboard(request: Request):
     counts = store.count_drafts_by_status()
     settings = store.get_settings()
     gmail_ok, gmail_detail = (False, "not configured")
-    if config.GOOGLE_REFRESH_TOKEN:
+    if gmail_client.method():
         gmail_ok, gmail_detail = gmail_client.check_connection()
 
     return templates.TemplateResponse(request, "dashboard.html", {"counts": counts,

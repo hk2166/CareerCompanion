@@ -70,7 +70,15 @@ DEEPSEEK_BASE_URL = "https://api.deepseek.com"
 ENRICH_API_KEY = os.environ.get("ENRICH_API_KEY", "").strip()
 PROSPEO_API_KEY = os.environ.get("PROSPEO_API_KEY", "").strip()
 
-# --- Gmail (GCP OAuth) ----------------------------------------------------
+# --- Gmail ----------------------------------------------------------------
+def clean_app_password(raw):
+    """Google shows an App Password as 'abcd efgh ijkl mnop'; pasted values
+    may also carry quotes or stray whitespace. Returns the bare 16 chars."""
+    return "".join((raw or "").split()).strip("\"'")
+
+
+GMAIL_APP_PASSWORD = clean_app_password(os.environ.get("GMAIL_APP_PASSWORD", ""))
+# Advanced (optional): Google Cloud OAuth
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
 GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
 GOOGLE_REFRESH_TOKEN = os.environ.get("GOOGLE_REFRESH_TOKEN", "").strip()

@@ -9,7 +9,10 @@ cannot read your inbox.
 """
 
 import base64
+import email.utils
 import mimetypes
+import smtplib
+import ssl
 from email.message import EmailMessage
 from pathlib import Path
 
@@ -22,6 +25,30 @@ from app import config
 
 SCOPES = ["https://www.googleapis.com/auth/gmail.send"]
 TOKEN_URI = "https://oauth2.googleapis.com/token"
+SMTP_HOST, SMTP_PORT = "smtp.gmail.com", 587
+
+AUTH_HELP = (
+    "Gmail rejected the App Password. Check that 2-Step Verification is on "
+    "for the account, then create the App Password again at "
+    "https://myaccount.google.com/apppasswords and re-run ./setup.sh. If it "
+    "won't let you create one, your Workspace admin may have turned app "
+    "passwords off; the advanced Google Cloud route (GOOGLE_* values) is "
+    "then needed."
+)
+
+
+class DailyLimitReached(RuntimeError):
+    """Gmail refused the send because the daily sending limit is used up."""
+
+
+def method():
+    """'oauth' | 'app_password' | None -- which sending path is configured."""
+    if (config.GOOGLE_CLIENT_ID and config.GOOGLE_CLIENT_SECRET
+            and config.GOOGLE_REFRESH_TOKEN):
+        return "oauth"
+    if config.GMAIL_APP_PASSWORD and config.SENDER_EMAIL:
+        return "app_password"
+    return None
 
 
 def _credentials():
@@ -49,6 +76,50 @@ def service():
     return build("gmail", "v1", credentials=_credentials(), cache_discovery=False)
 
 
+def _smtp_session():
+    """Context manager-ish: returns a logged-in SMTP connection."""
+    smtp = smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=30)
+    try:
+        smtp.starttls(context=ssl.create_default_context())
+        smtp.login(config.SENDER_EMAIL, config.GMAIL_APP_PASSWORD)
+    except BaseException:
+        _quit(smtp)
+        raise
+    return smtp
+
+
+def _quit(smtp):
+    try:
+        smtp.quit()
+    except Exception:
+        pass
+
+
+def _translate(e):
+    if isinstance(e, smtplib.SMTPAuthenticationError):
+        return RuntimeError(AUTH_HELP)
+    if isinstance(e, smtplib.SMTPResponseException) and e.smtp_code == 550:
+        text = e.smtp_error
+        text = text.decode("utf-8", "replace") if isinstance(text, bytes) else str(text)
+        if "5.4.5" in text or "daily" in text.lower():
+            return DailyLimitReached(text)
+    return RuntimeError(f"Gmail SMTP error: {e}")
+
+
+def _send_smtp(msg):
+    domain = config.SENDER_EMAIL.split("@", 1)[1] if "@" in config.SENDER_EMAIL else ""
+    msg["Message-ID"] = email.utils.make_msgid(domain=domain or "localhost")
+    try:
+        smtp = _smtp_session()
+        try:
+            smtp.send_message(msg)
+        finally:
+            _quit(smtp)
+    except (smtplib.SMTPException, OSError) as e:
+        raise _translate(e) from e
+    return msg["Message-ID"]
+
+
 def send_email(*, to, subject, body, sender=None, attachments=None):
     """Sends one plain-text email, optionally with file attachments.
     attachments: list of (file_path_or_bytes, display_filename) tuples -- the
@@ -56,6 +127,8 @@ def send_email(*, to, subject, body, sender=None, attachments=None):
     id. Raises RuntimeError with a readable message on API failure."""
     if not to or "@" not in to:
         raise RuntimeError(f"Invalid recipient address: {to!r}")
+    if method() is None:
+        raise RuntimeError("Gmail is not set up: run ./setup.sh")
 
     msg = EmailMessage()
     msg["To"] = to
@@ -69,6 +142,9 @@ def send_email(*, to, subject, body, sender=None, attachments=None):
         maintype, subtype = ctype.split("/", 1)
         msg.add_attachment(data, maintype=maintype, subtype=subtype,
                            filename=display_name)
+
+    if method() == "app_password":
+        return _send_smtp(msg)
 
     raw = base64.urlsafe_b64encode(msg.as_bytes()).decode()
     try:
@@ -93,9 +169,17 @@ def check_connection():
     client id/secret and refresh token against Google's own token
     endpoint -- confirms the credentials are real and not revoked,
     without touching Gmail-specific permissions at all."""
+    chosen = method()
+    if chosen is None:
+        return False, "not set up"
     try:
+        if chosen == "app_password":
+            _quit(_smtp_session())
+            return True, f"{config.SENDER_EMAIL} (app password)"
         creds = _credentials()
         creds.refresh(Request())
-        return True, config.SENDER_EMAIL or "credentials valid"
+        return True, f"{config.SENDER_EMAIL} (Google Cloud)"
+    except (smtplib.SMTPException, OSError) as e:
+        return False, str(_translate(e))
     except Exception as e:
         return False, str(e)

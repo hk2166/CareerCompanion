@@ -27,6 +27,9 @@ from app import (config, drafter, guard, store, gmail_client, mailcheck,
 # Randomized delay between batch sends (seconds). Bursts hurt deliverability.
 SEND_GAP_RANGE = (20, 45)
 
+DAILY_LIMIT_DETAIL = ("Gmail's daily sending limit reached -- the rest stay "
+                      "approved; try again tomorrow")
+
 # One batch at a time -- two overlapping batches could each read
 # sent_today_count before the other's sends land and overshoot the cap.
 _batch_lock = threading.Lock()
@@ -151,6 +154,9 @@ def send_draft(draft_id):
             body=draft["body"],
             attachments=[attachment] if attachment else None,
         )
+    except gmail_client.DailyLimitReached:
+        store.update_draft(draft_id, {"status": "approved"})
+        return False, DAILY_LIMIT_DETAIL
     except Exception as e:
         store.update_draft(draft_id, {"status": "failed", "error": str(e)[:500]})
         return False, str(e)
@@ -191,6 +197,7 @@ def send_approved_batch(limit=None, log=None):
 
         approved = store.draft_queue(status="approved", limit=ceiling)
         sent = failed = 0
+        limit_hit = False
         errors = []
         for n, row in enumerate(approved[:ceiling]):
             if n:  # pause between sends, not before the first
@@ -199,6 +206,10 @@ def send_approved_batch(limit=None, log=None):
             if ok:
                 sent += 1
                 _log(f"  sent -> {row.get('contact_email')}")
+            elif detail == DAILY_LIMIT_DETAIL:
+                _log(f"  ! {detail}")
+                limit_hit = True
+                break
             else:
                 failed += 1
                 errors.append(f"{row.get('contact_email')}: {detail}")
@@ -207,6 +218,7 @@ def send_approved_batch(limit=None, log=None):
         return {"sent": sent, "failed": failed, "skipped_cap": False,
                 "errors": errors[:10],
                 "detail": f"{sent} sent, {failed} failed "
-                          f"({already_sent + sent}/{daily_cap} today)"}
+                          f"({already_sent + sent}/{daily_cap} today)"
+                          + (f". {DAILY_LIMIT_DETAIL}" if limit_hit else "")}
     finally:
         _batch_lock.release()
