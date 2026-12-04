@@ -105,9 +105,7 @@ def send_draft(draft_id):
     draft = claimed
 
     try:
-        res = (store.db().table("contacts").select("*")
-               .eq("id", draft["contact_id"]).limit(1).execute())
-        contact = (res.data or [None])[0]
+        contact = store.get_contact(draft["contact_id"])
         attachment = _resume_attachment(draft)
     except Exception as e:
         # Nothing was emailed -- release the claim so the draft isn't stuck

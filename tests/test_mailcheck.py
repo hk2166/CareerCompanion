@@ -169,21 +169,10 @@ def _approved_draft(monkeypatch, verdict, source="guessed"):
     monkeypatch.setattr(store, "set_company_state", lambda *a, **k: None)
     monkeypatch.setattr(sender, "outgoing_problems", lambda d: [])
     monkeypatch.setattr(sender, "_resume_attachment", lambda d: None)
-    monkeypatch.setattr(store, "db", lambda: SimpleNamespace(table=lambda t: _Query([contact])))
+    monkeypatch.setattr(store, "get_contact", lambda _id: contact)
     monkeypatch.setattr(mailcheck, "check", lambda e: verdict)
     monkeypatch.setattr(gmail_client, "send_email", lambda **kw: sent.append(kw) or "gm1")
     return updates, sent
-
-
-class _Query:
-    def __init__(self, rows):
-        self.rows = rows
-
-    def __getattr__(self, name):
-        return lambda *a, **k: self
-
-    def execute(self):
-        return SimpleNamespace(data=self.rows)
 
 
 def test_missing_mailbox_is_not_sent(monkeypatch):

@@ -85,6 +85,23 @@ MAX_SENDS_PER_RUN = int(os.environ.get("MAX_SENDS_PER_RUN", "25"))
 MAX_CONTACTS_PER_COMPANY = int(os.environ.get("MAX_CONTACTS_PER_COMPANY", "3"))
 
 
+def storage_backend():
+    """'supabase' when both Supabase variables are set, 'local' when neither
+    is. Exactly one set is a mistake worth a clear error, not a silent
+    fallback to local files."""
+    if SUPABASE_URL and SUPABASE_SERVICE_KEY:
+        return "supabase"
+    if SUPABASE_URL:
+        missing, present = "SUPABASE_SERVICE_KEY", "SUPABASE_URL"
+    elif SUPABASE_SERVICE_KEY:
+        missing, present = "SUPABASE_URL", "SUPABASE_SERVICE_KEY"
+    else:
+        return "local"
+    raise RuntimeError(
+        f"{present} is set but {missing} is empty. Set both to use "
+        f"Supabase, or remove both to keep data in local files.")
+
+
 def require_supabase():
     if not SUPABASE_URL or not SUPABASE_SERVICE_KEY:
         raise RuntimeError(

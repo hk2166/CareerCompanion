@@ -4,7 +4,7 @@ must recover on a fresh client instead of failing the whole run."""
 import httpx
 import pytest
 
-from app import store
+from app import store_supabase as store
 
 
 @pytest.fixture(autouse=True)

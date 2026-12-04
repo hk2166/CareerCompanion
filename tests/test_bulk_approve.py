@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
-from app import main, store
+from app import main, store, store_supabase
 
 
 def _draft(i, track, error=None):
@@ -66,7 +66,7 @@ def test_store_only_moves_drafts_awaiting_review(monkeypatch):
 
         def execute(self):
             return SimpleNamespace(data=[{"id": 4}])
-    monkeypatch.setattr(store, "db", lambda: SimpleNamespace(table=lambda t: Q()))
-    assert store.approve_drafts([4, 9]) == 1
+    monkeypatch.setattr(store_supabase, "db", lambda: SimpleNamespace(table=lambda t: Q()))
+    assert store_supabase.approve_drafts([4, 9]) == 1
     assert ("eq", ("status", "pending_review")) in calls
     assert ("in_", ("id", [4, 9])) in calls

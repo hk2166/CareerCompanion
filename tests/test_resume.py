@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from pypdf import PdfReader
 import io
 
-from app import main, resume, store
+from app import main, resume, store, store_supabase
 
 
 @pytest.fixture
@@ -100,7 +100,7 @@ def test_http_roundtrip(local_files, seed):
 def test_resume_never_touches_supabase(local_files, monkeypatch, seed):
     def no_db():
         raise AssertionError("resume code must not use Supabase")
-    monkeypatch.setattr(store, "db", no_db)
+    monkeypatch.setattr(store_supabase, "db", no_db)
     resume.save(seed)
     assert resume.load()[1] == "saved"
     assert resume.load_previous() is None
