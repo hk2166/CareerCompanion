@@ -166,3 +166,11 @@ from drafts d
 join contacts  c  on c.id  = d.contact_id
 join companies co on co.id = d.company_id
 left join jobs j  on j.id  = d.job_id;
+
+-- Access for the app's key. Newer Supabase projects no longer give the API
+-- roles access to tables created in SQL. The app's secret key acts as
+-- service_role (server-side only; it bypasses row-level security), so grant
+-- it the tables and view above and their ID sequences. Safe to run again.
+grant usage on schema public to service_role;
+grant select, insert, update, delete on all tables in schema public to service_role;
+grant usage, select on all sequences in schema public to service_role;

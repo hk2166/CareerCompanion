@@ -52,20 +52,29 @@ def config_error_handler(request: Request, exc: RuntimeError):
 
 @app.exception_handler(APIError)
 def db_error_handler(request: Request, exc: APIError):
-    """A new Supabase project has no tables until supabase_schema.sql runs
-    once (PGRST205: table not in the schema cache). Say how, instead of a
-    500 on every page. Other database errors keep the normal 500."""
-    if exc.code != "PGRST205":
+    """Two first-run states of a Supabase project would otherwise be a 500 on
+    every page: no tables yet (PGRST205), and tables the app's key can't read
+    (42501: newer projects don't grant API roles access to tables made in
+    SQL). supabase_schema.sql fixes both. Other database errors keep the 500."""
+    if exc.code == "PGRST205":
+        title, intro = ("Create the tables", "The app reached your Supabase "
+                        "project, but its tables don't exist yet.")
+    elif exc.code == "42501":
+        title, intro = ("Give the app access to its tables", "The app reached "
+                        "your Supabase project, but its key isn't allowed to "
+                        "use the tables.")
+    else:
         raise exc
     host = urlparse(config.SUPABASE_URL).hostname or ""
     ref = host.split(".")[0] if host.endswith(".supabase.co") else ""
     sql_url = (f"https://supabase.com/dashboard/project/{ref}/sql/new" if ref
                else "https://supabase.com/dashboard/projects")
     if not _wants_html(request):
-        return JSONResponse({"error": "Supabase has no tables yet: run "
-                             f"supabase_schema.sql in {sql_url}"}, status_code=503)
+        return JSONResponse({"error": f"{intro} Run supabase_schema.sql in "
+                             f"{sql_url}"}, status_code=503)
     return templates.TemplateResponse(request, "needs_setup.html", {
-        "title": "Create the tables",
+        "title": title,
+        "intro": intro,
         "detail": exc.message,
         "no_tables": True,
         "sql_url": sql_url,

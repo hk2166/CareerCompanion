@@ -72,21 +72,37 @@ def test_old_service_key_name_still_read(tmp_path):
         SUPABASE_SERVICE_KEY="legacy") == ["https://abc.supabase.co", "True"]
 
 
-def test_missing_tables_page_says_how_to_create_them(monkeypatch):
+@pytest.mark.parametrize("code, message, heading", [
+    # A new project before supabase_schema.sql has run.
+    ("PGRST205", "Could not find the table 'public.drafts' in the schema cache",
+     "Create the tables"),
+    # Newer projects don't grant the API roles access to tables made in SQL.
+    ("42501", "permission denied for table drafts",
+     "Give the app access to its tables"),
+])
+def test_database_setup_page_says_what_to_run(monkeypatch, code, message, heading):
     from fastapi.testclient import TestClient
     from app import main
 
     monkeypatch.setattr(config, "SUPABASE_URL", "https://abcref.supabase.co")
 
-    def no_tables(*a, **k):
-        raise APIError({"message": "Could not find the table 'public.settings' "
-                        "in the schema cache", "code": "PGRST205",
-                        "hint": None, "details": None})
-    monkeypatch.setattr(store, "get_settings", no_tables)
+    def fails(*a, **k):
+        raise APIError({"message": message, "code": code, "hint": None,
+                        "details": None})
+    monkeypatch.setattr(store, "get_settings", fails)
     r = TestClient(main.app).get("/settings", headers={"accept": "text/html"})
     assert r.status_code == 503
+    assert heading in r.text
     assert "supabase_schema.sql" in r.text
     assert "https://supabase.com/dashboard/project/abcref/sql/new" in r.text
+
+
+def test_schema_grants_the_secret_key_role_access():
+    sql = (config.ROOT / "supabase_schema.sql").read_text().lower()
+    assert "grant usage on schema public to service_role;" in sql
+    assert ("grant select, insert, update, delete on all tables in schema public "
+            "to service_role;") in sql
+    assert "grant usage, select on all sequences in schema public to service_role;" in sql
 
 
 def test_local_facade_roundtrip():

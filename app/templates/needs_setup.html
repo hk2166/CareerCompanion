@@ -24,8 +24,7 @@
 <div class="box">
   {% if no_tables %}
   <h1>{{ title }}</h1>
-  <p>The app reached your Supabase project, but its tables don't exist yet.
-    This is a one-time step:</p>
+  <p>{{ intro }} This is a one-time step:</p>
   <ol>
     <li>Open your project's <a href="{{ sql_url }}" target="_blank" rel="noopener">SQL editor</a>.</li>
     <li>Paste the whole of <code>supabase_schema.sql</code> (in the project
