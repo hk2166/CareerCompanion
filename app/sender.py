@@ -22,7 +22,7 @@ import time
 from datetime import datetime, timezone
 
 from app import (config, drafter, guard, store, gmail_client, mailcheck,
-                 profiles, resume)
+                 profiles, resume, tenant)
 
 # Randomized delay between batch sends (seconds). Bursts hurt deliverability.
 SEND_GAP_RANGE = (20, 45)
@@ -33,9 +33,17 @@ NO_RESUME_DETAIL = ("no resume to attach: upload your CV in Settings "
 DAILY_LIMIT_DETAIL = ("Gmail's daily sending limit reached -- the rest stay "
                       "approved; try again tomorrow")
 
-# One batch at a time -- two overlapping batches could each read
+# One batch at a time per user -- two overlapping batches could each read
 # sent_today_count before the other's sends land and overshoot the cap.
-_batch_lock = threading.Lock()
+# Different users send from different Gmail accounts, so they don't wait
+# for each other.
+_batch_locks = {}
+_locks_guard = threading.Lock()
+
+
+def _batch_lock():
+    with _locks_guard:
+        return _batch_locks.setdefault(tenant.user_id(), threading.Lock())
 
 
 def _now():
@@ -187,7 +195,8 @@ def send_approved_batch(limit=None, log=None):
 
     Slow by design; call it from a background thread (app/main.py does)."""
     _log = log or (lambda m: None)
-    if not _batch_lock.acquire(blocking=False):
+    lock = _batch_lock()
+    if not lock.acquire(blocking=False):
         return {"sent": 0, "failed": 0, "skipped_cap": False,
                 "detail": "a batch send is already running"}
     try:
@@ -235,4 +244,4 @@ def send_approved_batch(limit=None, log=None):
                           + (f". {DAILY_LIMIT_DETAIL}" if limit_hit else "")
                           + (f". Stopped: {NO_RESUME_DETAIL}" if no_resume else "")}
     finally:
-        _batch_lock.release()
+        lock.release()

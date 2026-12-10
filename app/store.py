@@ -16,7 +16,11 @@ _PUBLIC = [
     "all_job_descriptions", "count_drafts_by_status", "count_drafts_by_track",
     "company_tracks", "sent_today_count",
     "start_run", "finish_run", "recent_runs",
-    "get_settings", "save_settings",
+    "get_settings", "save_settings", "runs_started_today",
+    "create_user", "get_user", "get_user_by_email", "list_users",
+    "count_users", "update_user",
+    "create_invite", "get_invite_by_hash", "list_invites", "claim_invite",
+    "update_invite", "delete_invite",
 ]
 
 

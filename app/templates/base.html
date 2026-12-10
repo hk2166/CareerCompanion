@@ -89,7 +89,7 @@
   button.ok, .btn.ok { background: var(--ok); }
   button.bad, .btn.bad { background: var(--bad-soft); color: var(--bad); }
 
-  input[type=text], input[type=number], input[type=email], textarea, select {
+  input[type=text], input[type=number], input[type=email], input[type=password], textarea, select {
     width: 100%; background: var(--panel-2); border: 1px solid transparent; color: var(--text);
     border-radius: var(--radius-sm); padding: 9px 12px; font: inherit;
     transition: border-color .15s ease, box-shadow .15s ease, background .15s ease; }
@@ -128,6 +128,14 @@
   .banner.ok { background: var(--ok-soft); color: var(--ok); }
   .banner a { color: inherit; text-decoration: underline; }
 
+  header .who { margin-left: auto; display: flex; align-items: center; gap: 10px;
+    font-size: 13px; color: var(--muted); }
+  header .who form { margin: 0; }
+  header .who button { padding: 5px 12px; font-size: 13px; }
+  .narrow { max-width: 520px; margin: 0 auto; }
+  .hint { font-size: 13px; color: var(--muted); margin: 6px 0 0; }
+  .copy { font-family: var(--mono); font-size: 12.5px; }
+
   @media (max-width: 640px) {
     header { padding: 10px 16px; gap: 10px; }
     main { padding: 22px 16px 56px; }
@@ -150,16 +158,28 @@
 <body>
 <header id="topbar">
   <span class="brand">Outreach</span>
+  {% set user = me() %}
+  {% if not accounts_on() or user %}
   <nav>
     <a href="/" class="{% if active=='home' %}active{% endif %}">Dashboard</a>
     <a href="/drafts" class="{% if active=='drafts' %}active{% endif %}">Review Queue</a>
     <a href="/companies" class="{% if active=='companies' %}active{% endif %}">Companies</a>
     <a href="/resume" class="{% if active=='resume' %}active{% endif %}">Resume</a>
     <a href="/settings" class="{% if active=='settings' %}active{% endif %}">Settings</a>
+    {% if user and user.role == 'admin' %}
+    <a href="/admin" class="{% if active=='admin' %}active{% endif %}">Admin</a>
+    {% endif %}
   </nav>
+  {% endif %}
+  {% if user %}
+  <div class="who">
+    <span>{{ user.name or user.email }}</span>
+    <form method="post" action="/logout"><button type="submit" class="ghost">Log out</button></form>
+  </div>
+  {% endif %}
 </header>
 <main>
-{% if env_changed() %}
+{% if env_changed() and not accounts_on() %}
 <div class="banner warn">.env changed after the app started, so the page below
   still shows the old settings. Restart the app to use the new ones: press
   Ctrl-C where it's running, then run <code>./start.sh</code>.</div>

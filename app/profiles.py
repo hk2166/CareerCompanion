@@ -6,8 +6,8 @@ email from the matching track profile. This is what makes the tool speak to a
 robotics lead about perception work and to a data team about EDA and pipelines,
 using the same real background framed for the role.
 
-The data lives in profile.json inside config.PROFILE_DIR (the `profile/`
-folder by default), not in code. Those summaries are the ONLY source of truth
+The data lives in profile.json inside the current user's profile folder
+(tenant.profile_dir(): the `profile/` folder for the owner), not in code. Those summaries are the ONLY source of truth
 the drafter may use about the candidate (the system prompt forbids inventing
 anything), so keep them to concrete projects, tools and results. The dashboard
 Settings profile, if filled, layers on top (see profile_for_category).
@@ -22,7 +22,7 @@ import json
 import os
 import re
 
-from app import config
+from app import config, tenant
 
 TRACKS = ["dev", "ai_ml", "data", "robotics", "startup"]
 
@@ -39,7 +39,7 @@ TRACK_LABELS = {
 def load_profile():
     """profile.json as a dict, {} when the file is missing or not an object."""
     try:
-        data = json.loads((config.PROFILE_DIR / "profile.json").read_text(encoding="utf-8"))
+        data = json.loads((tenant.profile_dir() / "profile.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
@@ -75,7 +75,7 @@ def _resume_facts():
     time, so a copy of this project can be scanned for them without any of
     them being written down in a shipped file."""
     try:
-        data = json.loads((config.PROFILE_DIR / "resume.json").read_text(encoding="utf-8"))
+        data = json.loads((tenant.profile_dir() / "resume.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
     if not isinstance(data, dict):
@@ -118,7 +118,7 @@ def profile_for_category(category, settings=None):
     letting the candidate add global context or tweak tone without touching
     code.
     """
-    if not (config.PROFILE_DIR / "profile.json").exists():
+    if not (tenant.profile_dir() / "profile.json").exists():
         # A recipient's copy: everything comes from Settings.
         s = settings or {}
         return {
@@ -156,7 +156,7 @@ def profile_for_category(category, settings=None):
 
 def has_profile(settings):
     """True when profile.json exists, or Settings has a name and a summary."""
-    if (config.PROFILE_DIR / "profile.json").exists():
+    if (tenant.profile_dir() / "profile.json").exists():
         return True
     s = settings or {}
     return bool((s.get("sender_name") or "").strip()
@@ -169,7 +169,7 @@ CV_EXTENSIONS = (".pdf", ".docx", ".txt")
 def uploaded_cv():
     """Path of the uploaded CV kept in the profile folder, or None."""
     for ext in CV_EXTENSIONS:
-        p = config.PROFILE_DIR / f"cv{ext}"
+        p = tenant.profile_dir() / f"cv{ext}"
         if p.exists():
             return p
     return None
@@ -180,10 +180,11 @@ def save_uploaded_cv(raw, filename):
     ext = os.path.splitext(filename or "")[1].lower()
     if ext not in CV_EXTENSIONS:
         raise ValueError("CV must be a .pdf, .docx or .txt file")
-    config.PROFILE_DIR.mkdir(parents=True, exist_ok=True)
-    for old in config.PROFILE_DIR.glob("cv.*"):
+    folder = tenant.profile_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    for old in folder.glob("cv.*"):
         old.unlink()
-    path = config.PROFILE_DIR / f"cv{ext}"
+    path = tenant.profile_dir() / f"cv{ext}"
     path.write_bytes(raw)
     return path
 

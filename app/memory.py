@@ -15,9 +15,15 @@ from datetime import datetime, timezone
 
 import requests
 
-from app import config, profiles
+from app import config, profiles, tenant
 
-MEMORY_FILE = config.PROFILE_DIR / "candidate_memory.md"
+MEMORY_FILE = config.PROFILE_DIR / "candidate_memory.md"  # the owner's
+
+
+def _memory_file():
+    if tenant.is_owner():
+        return MEMORY_FILE
+    return tenant.profile_dir() / MEMORY_FILE.name
 
 _GH_START = "<!-- github-projects:start -->"
 _GH_END = "<!-- github-projects:end -->"
@@ -29,7 +35,7 @@ MAX_PROMPT_CHARS = 7000
 def load_memory(max_chars=MAX_PROMPT_CHARS):
     """The memory file's text for prompt use, '' if the file is missing."""
     try:
-        text = MEMORY_FILE.read_text(encoding="utf-8").strip()
+        text = _memory_file().read_text(encoding="utf-8").strip()
     except OSError:
         return ""
     return text[:max_chars]
@@ -88,7 +94,7 @@ def sync_github(username=None, limit=20):
     block = f"{_GH_START}\n{body}\n{_GH_END}"
 
     try:
-        text = MEMORY_FILE.read_text(encoding="utf-8")
+        text = _memory_file().read_text(encoding="utf-8")
     except OSError:
         text = "# Candidate memory\n"
 
@@ -99,6 +105,6 @@ def sync_github(username=None, limit=20):
     else:
         new_text = text.rstrip() + f"\n\n## GitHub projects\n\n{block}\n"
 
-    MEMORY_FILE.write_text(new_text, encoding="utf-8")
+    _memory_file().write_text(new_text, encoding="utf-8")
     n = len(_format_projects(repos, limit))
     return True, f"synced {n} projects from github.com/{username}"

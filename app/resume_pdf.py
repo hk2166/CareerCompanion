@@ -27,7 +27,7 @@ from reportlab.platypus import (BaseDocTemplate, Flowable, Frame, KeepTogether,
 from app import config
 
 FONT_DIR = Path(__file__).resolve().parent / "resume_fonts"
-LOGO_FILE = config.PROFILE_DIR / "logos.png"
+LOGO_FILE = config.PROFILE_DIR / "logos.png"  # the owner's
 
 MARGIN = 24.5
 BODY_SIZE = 9
@@ -167,11 +167,13 @@ def _header(data, width):
 
 def _draw_logo(canvas, doc):
     """University logos, top-right of the first page as in the template."""
-    if not LOGO_FILE.exists():
+    from app import tenant
+    logo = LOGO_FILE if tenant.is_owner() else tenant.profile_dir() / LOGO_FILE.name
+    if not logo.exists():
         return
     h = LOGO_W * 68 / 364
     w, page_h = doc.pagesize
-    canvas.drawImage(str(LOGO_FILE), w - MARGIN - LOGO_W, page_h - 20 - h,
+    canvas.drawImage(str(logo), w - MARGIN - LOGO_W, page_h - 20 - h,
                      width=LOGO_W, height=h, mask="auto")
 
 

@@ -256,16 +256,47 @@ Then `./start.sh`, or `.venv/bin/uvicorn app.main:app --reload --port 8000`.
 
 ---
 
-## Optional: deploying to Render
+## Put it on the web (Render, with logins and invites)
 
-The app is meant to run on your own machine. If you do host it, note that the
-dashboard has **no login**: anyone who can reach the URL can send email as
-you, so put it behind access control. On Render, use a paid instance (free
-ones sleep mid-run), keep `--workers 1` (the live log is in memory), set
-`PYTHON_VERSION=3.11.9`, copy every value from `.env` into the Environment
-tab, and use Supabase for storage (the local `data/` folder doesn't survive a
-redeploy). Start command:
-`uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1`.
+Setting `APP_SECRET_KEY` turns the app into a hosted, multi-user copy:
+every page needs a login, you (the admin) invite people from **/admin**,
+and each person has their own CV, resume, drafts, Gmail app password and
+daily send cap. Jobs, companies and contacts are shared, so contact lookups
+are paid for once. Anyone can start a pipeline run (one at a time for
+everyone); people other than the admin get `MAX_RUNS_PER_USER_PER_DAY` runs
+(default 3) of at most `USER_MAX_COMPANIES_PER_RUN` companies (default 25).
+A run drafts emails only for the person who started it.
+
+1. Push this repo to GitHub (it must be private: `profile/` holds your resume).
+2. In Render: **New → Blueprint**, pick the repo. `render.yaml` sets up a
+   starter web service with a 1 GB disk at `/var/data` (CVs, resumes and
+   data live there and survive redeploys) and generates `APP_SECRET_KEY`.
+3. Fill in the values it asks for: `ADMIN_EMAIL`, `ADMIN_PASSWORD` (10+
+   characters), and the AI and contact keys from your `.env`. Your own
+   `SENDER_EMAIL` / `GMAIL_APP_PASSWORD` are optional: you can add an app
+   password in Settings after logging in, like everyone else. Leave the
+   Supabase values empty to keep data on the disk, or set both to use
+   Supabase (then re-run `supabase_schema.sql` first: it adds the account
+   tables and is safe to re-run).
+4. Open the site, log in as the admin, then **Admin → Create invite link**
+   and send the link to the person yourself. On it they pick a password and
+   enter a Gmail app password, which the app checks with Gmail before
+   creating the account.
+
+On first start, your `profile/` folder is copied to the disk, and everything
+made before accounts existed (drafts, settings) stays yours as user 1.
+
+Accounts notes:
+- Gmail app passwords are stored encrypted with a key derived from
+  `APP_SECRET_KEY`; nobody can read them back from the app. **Changing
+  `APP_SECRET_KEY` logs everyone out and makes the saved app passwords
+  unreadable** (each person re-enters theirs in Settings).
+- An app password gives full access to that Gmail account, and the invite
+  page says so. Only invite people who trust whoever runs the server.
+- Forgotten password: **Admin → Reset link** for that person. Turning an
+  account off logs it out at once.
+- Keep `--workers 1`: the live run log and the one-run-at-a-time lock are
+  in memory.
 
 ## Security notes
 

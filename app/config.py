@@ -131,6 +131,25 @@ MAX_SENDS_PER_RUN = int(os.environ.get("MAX_SENDS_PER_RUN", "25"))
 MAX_CONTACTS_PER_COMPANY = int(os.environ.get("MAX_CONTACTS_PER_COMPANY", "3"))
 
 
+# --- Accounts (hosted copy) -------------------------------------------------
+# Setting APP_SECRET_KEY turns on logins, the admin page and invite links.
+# It signs the login cookie and encrypts the Gmail app passwords people give
+# the app, so changing it logs everyone out and makes the stored Gmail app
+# passwords unreadable (each person then enters theirs again). Make one with:
+#   python3 -c "import secrets; print(secrets.token_urlsafe(48))"
+# Without it the app is a single-user local copy with no login.
+APP_SECRET_KEY = os.environ.get("APP_SECRET_KEY", "").strip()
+# The first admin account (user 1), created at startup when there are no
+# users yet. Change the password from Settings after the first login.
+ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "").strip().lower()
+ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "")
+INVITE_DAYS = int(os.environ.get("INVITE_DAYS") or "7")
+# Pipeline runs spend the AI and contact-lookup credits, so people other
+# than the admin get a daily number of runs and a smaller company limit.
+MAX_RUNS_PER_USER_PER_DAY = int(os.environ.get("MAX_RUNS_PER_USER_PER_DAY") or "3")
+USER_MAX_COMPANIES_PER_RUN = int(os.environ.get("USER_MAX_COMPANIES_PER_RUN") or "25")
+
+
 def storage_backend():
     """'supabase' when both Supabase variables are set, 'local' when neither
     is. Exactly one set is a mistake worth a clear error, not a silent

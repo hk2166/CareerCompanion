@@ -31,7 +31,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app import enrich, mailcheck, store  # noqa: E402
+from app import enrich, mailcheck, store, tenant  # noqa: E402
 
 OPEN = ("pending_review", "approved")
 # Companies in other states (new, replied, skipped) are left as they are.
@@ -72,6 +72,16 @@ def _assess(contact, statuses, company_name):
     if out["problem"] and not sent_unconfirmed:
         out["replacement"] = _replacement(contact, email, chk, company_name)
     return out
+
+
+def _for_draft(fn, draft):
+    """Draft writes only reach the current user's drafts (app/tenant.py), and
+    this script covers everyone's, so each write runs as the draft's user."""
+    def call(*args):
+        uid = draft.get("user_id") or tenant.OWNER_ID
+        with tenant.acting_as({"id": uid, "role": "user"}):
+            return fn(*args)
+    return call
 
 
 def main():
@@ -136,11 +146,11 @@ def main():
             if sent:
                 for d in sent:
                     act("marked bounced", f"{company}: {email} ({problem})",
-                        store.update_draft, d["id"],
+                        _for_draft(store.update_draft, d), d["id"],
                         {"status": "bounced", "error": f"[bounced] {email}: {problem}"[:500]})
                 for d in open_:
                     act("undeliverable", f"{company}: {email} ({problem})",
-                        store.update_draft, d["id"],
+                        _for_draft(store.update_draft, d), d["id"],
                         {"status": "undeliverable", "error": f"[not sent] {email}: {problem}"[:500]})
                 if repl:
                     row = {k: c.get(k) or "" for k in (
@@ -160,7 +170,7 @@ def main():
                     # Back to review either way, so the new recipient is seen
                     # before anything goes out.
                     act("back to review", f"{company}: draft {d['id']} now to {repl[0]}",
-                        store.update_draft_if_status, d["id"], {
+                        _for_draft(store.update_draft_if_status, d), d["id"], {
                             "status": "pending_review",
                             "error": f"Recipient changed: {email} won't work "
                                      f"({problem}); now addressed to {repl[0]}."[:500]},
@@ -168,7 +178,7 @@ def main():
             elif open_:
                 for d in open_:
                     act("undeliverable", f"{company}: {email} ({problem})",
-                        store.update_draft, d["id"],
+                        _for_draft(store.update_draft, d), d["id"],
                         {"status": "undeliverable", "error": f"[not sent] {email}: {problem}"[:500]})
             elif not drafts:
                 act("contact deleted", f"{company}: {email} ({problem})",

@@ -19,6 +19,7 @@ google-auth>=2.33
 google-auth-oauthlib>=1.2
 
 requests>=2.31
+cryptography>=42   # encrypts stored Gmail app passwords (app/accounts.py)
 
 # --- Dev / tests (not needed at runtime) ----------------------------------
 pytest>=8.0

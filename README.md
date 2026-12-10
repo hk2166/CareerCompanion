@@ -19,7 +19,9 @@ profile comes from the CV you upload in Settings. Location scope is controlled
 by the `LOCATION_MODE` env var (`all` by default — tag but never drop).
 
 **Full setup guide: [SETUP.md](SETUP.md)** — what each setup step asks for
-and where to get it, the manual fallback, and troubleshooting.
+and where to get it, the manual fallback, and troubleshooting. To host it for
+several people (logins, an admin page, invite links), see
+[Put it on the web](SETUP.md#put-it-on-the-web-render-with-logins-and-invites).
 
 ## Quick start
 
@@ -100,7 +102,20 @@ reputation. Scraped job text is passed to the AI as untrusted data.
 
 ## Sharing a copy
 
-Commit first: uncommitted changes aren't included in the zip. Then, from the
+**With your API keys built in** (the recipient brings only Gmail and a CV):
+
+```bash
+.venv/bin/python scripts/build_share_zip.py   # writes ../CareerCompanion-share.zip
+```
+
+Its `.env` carries only your AI keys (Anthropic/OpenAI/DeepSeek) and contact
+keys (Enrich, Prospeo); Gmail, Supabase and Google OAuth ship empty, so the
+recipient's data stays in local files on their machine. They unzip, run
+`./setup.sh`, enter their Gmail address + App Password, and upload their CV on
+the dashboard's first screen. Their usage bills to your keys and they can read
+them in `.env`; rotate a key to cut a copy off.
+
+**Code only** (they bring every key themselves): commit first: uncommitted changes aren't included in the zip. Then, from the
 repo root:
 
 ```bash

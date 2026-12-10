@@ -11,10 +11,18 @@
 </div>
 {% endif %}
 
+{% if request.query_params.get('busy') %}
+<div class="banner warn">A run is already going. Wait for it to finish, then start yours.</div>
+{% endif %}
+{% if request.query_params.get('run_limit') %}
+<div class="banner warn">You've used today's pipeline runs. Try again tomorrow.</div>
+{% endif %}
+
 {% if not gmail_ok %}
 <div class="banner bad">
   Gmail not connected ({{ gmail_detail }}). You can still fetch, enrich, and draft.
-  Sending stays disabled until this is set up: run <code>./setup.sh</code> (SETUP.md step 6).
+  {% if me() %}Sending stays disabled until you <a href="/settings#gmail">add your Gmail app password in Settings</a>.
+  {% else %}Sending stays disabled until this is set up: run <code>./setup.sh</code> (SETUP.md step 6).{% endif %}
 </div>
 {% else %}
 <div class="banner ok">Gmail connected as {{ gmail_detail }}.</div>
@@ -38,7 +46,7 @@
   <form method="post" action="/run" class="row">
     <label style="margin:0">
       New companies to enrich
-      <input type="number" name="company_limit" value="25" min="1" max="200"
+      <input type="number" name="company_limit" value="{{ [25, max_companies] | min }}" min="1" max="{{ max_companies }}"
              style="width:90px; margin-left:8px">
     </label>
     <label class="row" style="margin:0; gap:6px">
@@ -47,10 +55,16 @@
     <label class="row" style="margin:0; gap:6px">
       <input type="checkbox" name="do_draft" checked style="width:auto"> Draft with AI
     </label>
-    <button type="submit" {% if run_state.running %}disabled{% endif %}>
-      {% if run_state.running %}Running...{% else %}Run now{% endif %}
+    <button type="submit" {% if run_state.running or runs_left == 0 %}disabled{% endif %}>
+      {% if run_state.running and run_state.other %}Another person's run is going...
+      {% elif run_state.running %}Running...{% else %}Run now{% endif %}
     </button>
   </form>
+  {% if runs_left is not none %}
+  <p class="muted" style="font-size:13px; margin:12px 0 0">{{ runs_left }} run{{ '' if runs_left == 1 else 's' }}
+    left today. One run goes at a time for everyone, since job fetching and
+    contact lookup are shared; drafts are written only for you.</p>
+  {% endif %}
   <p class="muted" style="font-size:13px; margin:12px 0 0">
     Enrichment is the only step that spends API credits. Drafting uses {{ model }}.
     Nothing is emailed by this button.
@@ -93,7 +107,9 @@ async function poll() {
     const s = await r.json();
     const panel = document.getElementById('logpanel');
     if (s.running || (s.log && s.log.length)) panel.style.display = '';
-    document.getElementById('runlog').textContent = (s.log || []).join('\n');
+    document.getElementById('runlog').textContent = (s.other && !(s.log || []).length)
+      ? "Another person's run is going. You can start yours when it ends."
+      : (s.log || []).join('\n');
     document.getElementById('runstate').textContent =
       s.running ? 'running...' : (s.error ? 'failed: ' + s.error : 'idle');
     if (s.running) setTimeout(poll, 2000);

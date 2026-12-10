@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+{% set active = 'admin' %}
+{% block body %}
+
+<h1>Admin</h1>
+<p class="sub">Invite people and manage their accounts. Each person has their own CV,
+  resume, drafts, Gmail and daily send cap. Jobs, companies and contacts are shared,
+  so contact lookups are paid for once. People other than you get {{ max_runs }}
+  pipeline runs a day, of at most {{ max_companies }} new companies each.</p>
+
+{% set messages = {
+  'revoked': ('ok', 'Link deleted. It no longer works.'),
+  'disabled': ('ok', 'Account turned off. That person is logged out and can\'t log in.'),
+  'enabled': ('ok', 'Account turned back on.'),
+  'gmail_removed': ('ok', 'Their Gmail app password is deleted. They can add a new one in Settings.'),
+  'bad_email': ('bad', 'That email address doesn\'t look right.'),
+  'exists': ('bad', 'There is already an account with that email.'),
+} %}
+{% if done in messages %}
+<div class="banner {{ messages[done][0] }}">{{ messages[done][1] }}</div>
+{% endif %}
+
+<h2>Invite someone</h2>
+<div class="panel">
+  <form method="post" action="/admin/invites">
+    <div class="row" style="align-items:flex-end">
+      <div style="flex:1; min-width:220px">
+        <label for="email" style="margin-top:0">Their email (optional: locks the link to it)</label>
+        <input type="email" id="email" name="email" placeholder="friend@example.com">
+      </div>
+      <div style="flex:1; min-width:220px">
+        <label for="note" style="margin-top:0">Note for yourself (optional)</label>
+        <input type="text" id="note" name="note" maxlength="200" placeholder="e.g. Priya, data roles">
+      </div>
+      <button type="submit">Create invite link</button>
+    </div>
+  </form>
+  <p class="hint">The link works once and expires after {{ invite_days }} days. Send it to them
+    yourself; this app doesn't email invites.</p>
+</div>
+
+<h2>Pending links</h2>
+<div class="panel">
+  {% if invites %}
+  <table>
+    <tr><th>For</th><th>Kind</th><th>Expires</th><th>Link</th><th></th></tr>
+    {% for inv in invites %}
+    <tr {% if inv.id == created %}style="background:var(--ok-soft)"{% endif %}>
+      <td>{{ inv.email or 'anyone with the link' }}{% if inv.note %}<div class="muted" style="font-size:12.5px">{{ inv.note }}</div>{% endif %}</td>
+      <td>{% if inv.kind == 'reset' %}<span class="tag warn">password reset</span>{% else %}<span class="tag">invite</span>{% endif %}</td>
+      <td class="muted">{{ (inv.expires_at or '')[:10] }}</td>
+      <td style="max-width:380px">
+        {% if inv.link %}
+        <div class="row" style="flex-wrap:nowrap">
+          <input type="text" readonly value="{{ inv.link }}" class="copy" onclick="this.select()">
+          <button type="button" class="ghost" data-copy="{{ inv.link }}">Copy</button>
+        </div>
+        {% else %}<span class="muted">unreadable (APP_SECRET_KEY changed): delete it and make a new one</span>{% endif %}
+      </td>
+      <td>
+        <form method="post" action="/admin/invites/{{ inv.id }}/revoke">
+          <button type="submit" class="bad">Delete</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p class="muted" style="margin:0">No pending links.</p>
+  {% endif %}
+</div>
+
+<h2>People</h2>
+<div class="panel">
+  <table>
+    <tr><th>Name</th><th>Login email</th><th>Gmail</th><th>Joined</th><th>Last login</th><th></th></tr>
+    {% for u in users %}
+    <tr>
+      <td>{{ u.name or '—' }}
+        {% if u.role == 'admin' %}<span class="tag ok">admin</span>{% endif %}
+        {% if u.disabled %}<span class="tag bad">off</span>{% endif %}</td>
+      <td>{{ u.email }}</td>
+      <td>
+        {% if u.gmail_state == 'connected' %}<span class="tag ok">{{ u.sender_email }}</span>
+        {% elif u.gmail_state == 'unreadable' %}<span class="tag bad">needs re-entering</span>
+        {% elif u.role == 'admin' %}<span class="tag">from .env</span>
+        {% else %}<span class="tag warn">not added</span>{% endif %}
+      </td>
+      <td class="muted">{{ (u.created_at or '')[:10] }}</td>
+      <td class="muted">{{ (u.last_login_at or '')[:10] or '—' }}</td>
+      <td>
+        {% if u.id != me().id %}
+        <div class="row" style="gap:6px">
+          <form method="post" action="/admin/users/{{ u.id }}/reset">
+            <button type="submit" class="ghost">Reset link</button></form>
+          {% if u.gmail_state != 'missing' %}
+          <form method="post" action="/admin/users/{{ u.id }}/forget-gmail">
+            <button type="submit" class="ghost">Delete Gmail password</button></form>
+          {% endif %}
+          {% if u.disabled %}
+          <form method="post" action="/admin/users/{{ u.id }}/enable">
+            <button type="submit" class="ghost">Turn on</button></form>
+          {% else %}
+          <form method="post" action="/admin/users/{{ u.id }}/disable">
+            <button type="submit" class="bad">Turn off</button></form>
+          {% endif %}
+        </div>
+        {% else %}<span class="muted">you</span>{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+
+<script>
+  document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copied'; }
+    catch { b.previousElementSibling.select(); }
+    setTimeout(() => b.textContent = 'Copy', 1500);
+  }));
+</script>
+{% endblock %}

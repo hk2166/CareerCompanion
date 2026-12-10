@@ -5,6 +5,10 @@
 <h1>Settings</h1>
 <p class="sub">Optional. Drafting already uses your five per-role resumes automatically (dev, AI/ML, data, robotics, startup), picking the one that fits each job. Anything you add here layers on top: a name or headline override, extra background the resumes don't cover, and tone. The AI never invents experience.</p>
 
+{% if welcome %}<div class="banner ok">Welcome! Your account is ready and your Gmail is connected.
+  Next: upload your CV below, check what it extracted, and click Save. Then run the
+  pipeline from the Dashboard.</div>{% endif %}
+{% if account_notice %}<div class="banner ok">{{ account_notice }}</div>{% endif %}
 {% if saved %}<div class="banner ok">Saved.</div>{% endif %}
 {% if cv_notice %}<div class="banner ok">{{ cv_notice }}</div>{% endif %}
 {% if cv_error %}<div class="banner bad">{{ cv_error }}</div>{% endif %}
@@ -53,5 +57,61 @@
   <div style="margin-top:20px"><button type="submit">Save</button></div>
 </form>
 </div>
+
+{% if account %}
+<h2 id="gmail">Gmail</h2>
+<div class="panel">
+  {% if gmail_error %}<div class="banner bad">{{ gmail_error }}</div>{% endif %}
+  {% if gmail_state == 'connected' %}
+  <p style="margin:0 0 4px">Sending from <strong>{{ account.sender_email }}</strong>
+    <span class="tag ok">app password saved</span></p>
+  {% elif gmail_state == 'unreadable' %}
+  <div class="banner warn">Your saved app password can't be read any more (the server's key
+    changed). Enter it again below.</div>
+  {% elif env_gmail %}
+  <p class="muted" style="margin:0 0 4px">Sending with the Gmail login in the server's
+    environment (<code>SENDER_EMAIL</code>). Adding one here replaces it for your account.</p>
+  {% else %}
+  <div class="banner warn" style="margin-bottom:4px">No Gmail app password yet, so nothing
+    can be sent. Add one below.</div>
+  {% endif %}
+
+  <form method="post" action="/settings/gmail">
+    <label for="sender_email">Gmail address</label>
+    <input type="email" id="sender_email" name="sender_email" required
+           value="{{ gmail_address or account.sender_email or account.email }}">
+    <label for="app_password">{% if gmail_state == 'connected' %}New app password{% else %}App password{% endif %}</label>
+    <input type="password" id="app_password" name="app_password" autocomplete="off"
+           placeholder="abcd efgh ijkl mnop" required>
+    <p class="hint">Create one at <a href="https://myaccount.google.com/apppasswords"
+      target="_blank" rel="noopener">myaccount.google.com/apppasswords</a> (2-Step
+      Verification must be on). We check it with Gmail before saving, store it
+      encrypted, and never show it again. It gives access to the whole Gmail
+      account, so delete it there if you stop using this app.</p>
+    <div class="row" style="margin-top:16px">
+      <button type="submit">Check and save</button>
+    </div>
+  </form>
+  {% if gmail_state != 'missing' %}
+  <form method="post" action="/settings/gmail/remove" style="margin-top:10px">
+    <button type="submit" class="bad">Remove my app password from this app</button>
+  </form>
+  {% endif %}
+</div>
+
+<h2>Password</h2>
+<div class="panel">
+  {% if password_error %}<div class="banner bad">{{ password_error }}</div>{% endif %}
+  <form method="post" action="/settings/password">
+    <label for="current_password">Current password</label>
+    <input type="password" id="current_password" name="current_password" autocomplete="current-password" required>
+    <label for="new_password">New password (at least 10 characters)</label>
+    <input type="password" id="new_password" name="new_password" autocomplete="new-password" required minlength="10">
+    <label for="confirm_password">New password again</label>
+    <input type="password" id="confirm_password" name="confirm_password" autocomplete="new-password" required minlength="10">
+    <div style="margin-top:16px"><button type="submit">Change password</button></div>
+  </form>
+</div>
+{% endif %}
 
 {% endblock %}

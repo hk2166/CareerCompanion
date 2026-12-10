@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Log in · Job Outreach Pipeline{% endblock %}
+{% block body %}
+<div class="narrow">
+  <h1>Log in</h1>
+  <p class="sub">New here? Use the invite link the admin sent you.</p>
+
+  {% if needs_admin_env %}
+  <div class="banner warn">No accounts exist yet. Set <code>ADMIN_EMAIL</code> and
+    <code>ADMIN_PASSWORD</code> in the server's environment and restart it: that
+    creates the admin account.</div>
+  {% endif %}
+  {% if error %}<div class="banner bad">{{ error }}</div>{% endif %}
+
+  <div class="panel">
+    <form method="post" action="/login">
+      <input type="hidden" name="next" value="{{ next }}">
+      <label for="email">Email</label>
+      <input type="email" id="email" name="email" value="{{ email or '' }}"
+             autocomplete="username" required autofocus>
+      <label for="password">Password</label>
+      <input type="password" id="password" name="password"
+             autocomplete="current-password" required>
+      <div style="margin-top:20px"><button type="submit">Log in</button></div>
+    </form>
+  </div>
+  <p class="hint">Forgot your password? Ask the admin for a reset link.</p>
+</div>
+{% endblock %}

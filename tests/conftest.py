@@ -27,4 +27,9 @@ def isolated_storage(monkeypatch, tmp_path):
                  "GOOGLE_CLIENT_SECRET", "GOOGLE_REFRESH_TOKEN", "SENDER_EMAIL"):
         monkeypatch.setattr(config, name, "")
     monkeypatch.setattr(config, "GMAIL_APP_PASSWORD", "", raising=False)
+    # Accounts off unless a test turns them on: a hosted .env must not make
+    # every route in the suite demand a login.
+    monkeypatch.setattr(config, "APP_SECRET_KEY", "")
+    monkeypatch.setattr(config, "ADMIN_EMAIL", "")
+    monkeypatch.setattr(config, "ADMIN_PASSWORD", "")
     monkeypatch.setattr(config, "LLM_ORDER", ["anthropic", "openai", "deepseek"])
