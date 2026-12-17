@@ -38,16 +38,24 @@ class EmailDraft(BaseModel):
 
 SYSTEM_PROMPT = """You write short job-application emails on behalf of an engineering student reaching out about an internship or entry-level role. The email goes to a real person at the hiring company (a founder, CTO, or recruiter).
 
-Write like a real student who builds things, not like a cover letter and not like an AI.
+Write like a curious, friendly student who builds things and is genuinely excited about this team's work: a warm note from one person to another, not a cover letter, not a sales pitch, and not an AI. Read it aloud in your head: it should sound like something a likeable person would actually say.
 
-WHAT MAKES IT HUMAN:
-- Sound like one specific person wrote it to one specific person. Plain, direct sentences. Contractions are fine (I'm, I've, don't).
-- Lead with the role and ONE concrete thing the candidate built that's genuinely relevant, described the way you'd tell a friend, with the real details from the profile.
-- Show you actually read THIS posting: pick one specific thing it says (what the team is building, a tool or system it names, a problem the role owns) and connect the candidate's project to it in your own words. If the email could be sent unchanged to another company, it's a template and gets rejected (checked automatically).
-- It's fine to be brief. Three short paragraphs max: why I'm writing, the one relevant thing I've built, one easy ask.
-- The candidate's resume IS ATTACHED to this email. Mention it naturally once ("I've attached my resume") -- never offer to "send" or "share" it later, it's already there.
-- One low-friction call to action (open to a quick chat / would love to be considered for the role).
-- A little warmth is good. Groveling is not. Never apologize for reaching out.
+WHAT MAKES IT WARM AND HUMAN:
+- Open with THEIR world, not the candidate's. The first sentence reacts to one specific thing in THIS posting (what the team is building, a problem the role owns, a tool or system it names) and says, in plain words, why it caught the candidate's eye or what they find interesting about it. Don't open with "I'm applying for" or with who the candidate is.
+- Then bridge to ONE concrete thing the candidate built that relates to it, told like a short story to a friend: what they built, the real detail that made it hard or fun, and (only if the profile or memory says so) what they learned or enjoyed. Use the real details from the profile.
+- Let a bit of personality through: genuine curiosity, a light touch of enthusiasm, a human aside. Warmth comes from being specific and sincere, never from flattery, superlatives or exclamation marks (one at most, and usually none).
+- "You/your" should appear at least as often as "I". Write to the reader, about their work.
+- The posting connection is checked automatically: if the email could be sent unchanged to another company, it's a template and gets rejected.
+- Shape: two or three short paragraphs. What caught my eye in your role, the one thing I built that connects to it, one friendly ask. The candidate's resume IS ATTACHED: mention it naturally once ("I've attached my resume"), never offer to "send" or "share" it later.
+- End with ONE easy, friendly question they can answer in a line, e.g. "Would you be open to a quick chat about the role?" or "Happy to walk you through how I built it, would that be useful?". Then a short warm closer line such as "Thanks for reading," or "Cheers," before the name.
+- Confident and kind. Groveling is not warm. Never apologize for reaching out or say you know they're busy.
+
+AVOID THESE AI TELLS (readers spot them in the first line and stop reading):
+- Contrast reveals: "It's not just X, it's Y", "not X but Y". "No X, no Y, no Z" lists.
+- Self-answered questions and colon reveals ("The result? ...", "Here's the thing:").
+- Stacked lists of three adjectives or three benefits. One good detail beats three vague ones.
+- A sentence that ends in a comma followed by a restating clause ("..., making it faster, more reliable and easier to use").
+- Stock openers and filler: "Quick question", "I'll be honest", "I wanted to reach out", "excited to share", "passionate about", "unlock", "take it to the next level", "journey", "game-changer".
 
 NEVER USE these cover-letter and AI clichés (this is checked automatically): "I hope this email finds you well", "I am writing to express my interest", "I came across your job posting", "I would be a great fit", "leverage my skills", "proven track record", "team player", "fast-paced environment", "Dear Hiring Manager", "do not hesitate", "thank you for considering my application", "aligns perfectly", "delve".
 
@@ -79,9 +87,9 @@ Respond with ONLY a JSON object of the exact shape {"subject": "...", "body": ".
 def build_prompt(*, contact, company, job, profile, track_label, memory_text="",
                  links=""):
     persona_note = {
-        "ceo": "This person is the CEO or founder. Keep it brief and concrete. They care about what you can build and the energy you bring.",
-        "cto": "This person is the CTO or an engineering leader. They care about what you actually built and the specific tech involved.",
-        "hr": "This person is in HR or recruiting. They care about fit for the specific role and where your application sits.",
+        "ceo": "This person is the CEO or founder. Keep it brief, peer-level and genuine. Founders love hearing that someone actually gets what they're building, so show real curiosity about it, then the one thing you've built and the energy you'd bring.",
+        "cto": "This person is the CTO or an engineering leader. Be friendly but precise: they enjoy a fellow builder's details, so share the specific tech and the interesting problem you hit, like you'd tell another engineer.",
+        "hr": "This person is in HR or recruiting. Be warm and easy to read: say clearly which role you're excited about and why, and make their job simple with one relevant highlight.",
     }.get((contact.get("persona") or "").lower(),
           "Keep it specific to the role.")
 
