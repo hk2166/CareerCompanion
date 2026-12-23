@@ -7,7 +7,7 @@
 
 {% if not profile_set %}
 <div class="banner bad">
-  <a href="/settings">Start here: upload your CV in Settings</a>
+  <a href="/settings#profile">Start here: upload your CV in Settings</a>
 </div>
 {% endif %}
 
@@ -49,6 +49,7 @@
 </div>
 
 <div class="row" style="margin-top:14px">
+  <a href="/settings#limits">Up to {{ limits.max_sends_per_run }} emails per batch &middot; Edit limits</a>
   <a class="btn ghost" href="/export/csv">Export CSV (all companies + contacts)</a>
 </div>
 
@@ -57,7 +58,7 @@
   <form method="post" action="/run" class="row">
     <label style="margin:0">
       New companies to enrich
-      <input type="number" name="company_limit" value="25" min="1" max="200"
+      <input type="number" name="company_limit" value="{{ limits.company_limit }}" min="0" step="1" required
              style="width:90px; margin-left:8px">
     </label>
     <label class="row" style="margin:0; gap:6px">
@@ -71,7 +72,10 @@
     </button>
   </form>
   <p class="muted" style="font-size:13px; margin:12px 0 0">
-    Contact lookup, address checks and AI drafting may spend credits. Drafting uses {{ model }} and can retry flagged text once.
+    Up to {{ limits.max_contacts_per_company }} contacts per company and {{ limits.max_drafts_per_run }} drafts per run.
+    {{ model }} can retry each flagged draft up to {{ limits.max_draft_retries }} times.
+    <a href="/settings#limits">Edit limits</a>. Changing the company count here only affects this run.
+    Contact lookup, address checks and AI drafting may spend credits.
     Nothing is emailed by this button.
   </p>
 </div>

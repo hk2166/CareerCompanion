@@ -31,8 +31,8 @@ def _roles_and_url(jobs_for_company, limit=6):
         title = (j.get("title") or "").strip()
         if title and title not in seen:
             seen.append(title)
-    joined = "; ".join(seen[:limit])
-    if len(seen) > limit:
+    joined = "; ".join(seen[:limit or None])
+    if limit and len(seen) > limit:
         joined += f"; +{len(seen) - limit} more"
     location = jobs_for_company[0].get("location", "") if jobs_for_company else ""
     url = jobs_for_company[0].get("url", "") if jobs_for_company else ""
@@ -41,6 +41,7 @@ def _roles_and_url(jobs_for_company, limit=6):
 
 def build_rows():
     """Returns a list of dicts, one per CSV row, ready for csv.DictWriter."""
+    limit = store.get_settings()["csv_roles_limit"]
     companies = store.all_companies()
     contacts = store.all_contacts()
     jobs = store.all_jobs()  # newest first, so a company's first job is its latest
@@ -55,7 +56,7 @@ def build_rows():
 
     rows = []
     for company in companies:
-        roles, location, url = _roles_and_url(jobs_by_company.get(company["id"], []))
+        roles, location, url = _roles_and_url(jobs_by_company.get(company["id"], []), limit)
         base = {
             "Company": company.get("name", ""),
             "Domain": company.get("domain", ""),

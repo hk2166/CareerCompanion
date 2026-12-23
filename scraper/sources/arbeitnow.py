@@ -18,9 +18,9 @@ def _strip_html(raw):
     return re.sub(r"\s+", " ", text).strip()
 
 
-def fetch_jobs():
+def fetch_jobs(*, limit=PAGES):
     out, seen = [], set()
-    for page in range(1, PAGES + 1):
+    for page in range(1, limit + 1):
         try:
             resp = safe_get(API_URL, params={"page": page})
             if resp.status_code != 200:
@@ -30,6 +30,7 @@ def fetch_jobs():
             break
         if not rows:
             break
+        previous = len(seen)
         for j in rows:
             if not isinstance(j, dict) or j.get("slug") in seen:
                 continue
@@ -50,4 +51,6 @@ def fetch_jobs():
                 })
             except Exception:
                 continue
+        if len(seen) == previous:
+            break  # the server may repeat the final page
     return out

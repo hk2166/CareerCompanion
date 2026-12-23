@@ -301,7 +301,8 @@ def outgoing_problems(text, *, known_urls, phone=""):
 
 def verify_draft(subject, body, *, source_text, candidate_first_name,
                  contact_first_name="", employers=None, known_urls=None,
-                 phone="", posting="", common_text=""):
+                 phone="", posting="", common_text="",
+                 max_body_words=MAX_BODY_WORDS, max_subject_chars=MAX_SUBJECT_CHARS):
     """Check one generated draft against the material it was allowed to use.
 
     source_text: everything the model was given as ground truth -- the
@@ -406,10 +407,10 @@ def verify_draft(subject, body, *, source_text, candidate_first_name,
 
     # ── SOFT: length ──────────────────────────────────────────────────────
     words = len(body.split())
-    if words > MAX_BODY_WORDS:
-        soft.append(f"body is {words} words (keep under ~120)")
-    if len(subject) > MAX_SUBJECT_CHARS:
-        soft.append(f"subject is {len(subject)} chars (keep under 70)")
+    if max_body_words and words > max_body_words:
+        soft.append(f"body is {words} words (limit {max_body_words})")
+    if max_subject_chars and len(subject) > max_subject_chars:
+        soft.append(f"subject is {len(subject)} chars (limit {max_subject_chars})")
 
     return hard, soft
 

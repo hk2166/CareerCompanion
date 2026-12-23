@@ -190,7 +190,7 @@ def test_contacts_without_drafts():
 def test_settings_defaults_and_merge():
     defaults = {"id": 1, "sender_name": "", "sender_headline": "",
                 "resume_summary": "", "tone_instructions": "",
-                "daily_send_cap": 15, "auto_draft": True}
+                **store_local.config.limit_defaults(), "auto_draft": True}
     assert store_local.get_settings() == defaults
     store_local.save_settings({"daily_send_cap": 9})
     assert store_local.get_settings() == {**defaults, "daily_send_cap": 9}

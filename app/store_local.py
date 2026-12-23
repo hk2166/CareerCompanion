@@ -52,7 +52,7 @@ DRAFT_QUEUE_COLUMNS = [
 
 _SETTINGS_DEFAULTS = {
     "id": 1, "sender_name": "", "sender_headline": "", "resume_summary": "",
-    "tone_instructions": "", "daily_send_cap": 15, "auto_draft": True,
+    "tone_instructions": "", "auto_draft": True,
 }
 
 
@@ -713,6 +713,12 @@ def _used_slots(data, day, include_pending=False):
 
 
 @_locked
+def used_today_count():
+    """Include reservations when calculating the next batch size."""
+    return _used_slots(_load("drafts"), _now()[:10], include_pending=True)
+
+
+@_locked
 def sent_today_count():
     return _used_slots(_load("drafts"), _now()[:10])
 
@@ -752,12 +758,21 @@ def recent_runs(limit=10):
 @_locked
 def get_settings():
     saved = _read_json(DB_DIR / "settings.json", {})
-    return {**_SETTINGS_DEFAULTS, **saved}
+    return {**_SETTINGS_DEFAULTS, **config.limit_defaults(), **saved}
 
 
 @_locked
 def save_settings(patch):
-    merged = {**get_settings(), **patch}
+    # A profile-only save must not freeze defaults or overwrite other settings.
+    saved = _read_json(DB_DIR / "settings.json", {})
+    merged = {**saved, **patch}
+    defaults = config.limit_defaults()
+    limits = {**defaults, **merged}
+    for key in defaults:
+        if type(limits[key]) is not int or limits[key] < 0:
+            raise ValueError(f"{key.replace('_', ' ').capitalize()} must be a whole number of 0 or more.")
+    if limits["send_gap_min"] > limits["send_gap_max"]:
+        raise ValueError("Minimum delay cannot be greater than maximum delay.")
     if "cv_file" in patch:
         from app import profiles
         profiles.validate_staged_cv(patch["cv_file"])

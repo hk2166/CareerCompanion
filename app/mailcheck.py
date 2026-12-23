@@ -20,10 +20,9 @@ import time
 
 import requests
 
-from app import config, usage
+from app import config, store, usage
 
 VALIDATE_URL = "https://dev.enrich.so/api/v3/email-validation"
-_ATTEMPTS = 3
 
 
 def _unknown(why):
@@ -36,7 +35,8 @@ def check(email):
     if not config.ENRICH_API_KEY:
         return _unknown("ENRICH_API_KEY not set")
     why = ""
-    for attempt in range(_ATTEMPTS):
+    retries = store.get_settings()["max_address_retries"]
+    for attempt in range(retries + 1):
         if attempt:
             time.sleep(2 * attempt)
         try:

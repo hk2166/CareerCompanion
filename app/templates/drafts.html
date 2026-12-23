@@ -5,30 +5,9 @@
 <h1>Review Queue</h1>
 <p class="sub">The AI drafted these and the guard layer fact-checked them. A red banner on a draft means the guard found something to double-check. Approve edits individually. Bulk approval covers only unchanged drafts without warnings. Nothing leaves without your approval.</p>
 
-<div class="banner ok" id="sendbanner" style="display:none">
+<div class="banner ok" id="sendbanner" role="status" hidden>
   <span id="sendprogress"></span>
 </div>
-<script>
-async function pollSend() {
-  try {
-    const r = await fetch('/send-approved/status');
-    if (!r.ok) return;
-    const s = await r.json();
-    const banner = document.getElementById('sendbanner');
-    if (s.running || (s.summary && new URLSearchParams(location.search).has('sending'))) {
-      banner.style.display = '';
-      const last = (s.log || []).slice(-1)[0] || '';
-      document.getElementById('sendprogress').textContent =
-        s.running ? ('Sending approved drafts, paced 20–45 seconds apart. ' + last) : ((s.summary || {}).detail || '');
-      if (!s.running && window.wasSending && !document.querySelector('.review')) location.reload();
-      window.wasSending = s.running;
-    }
-    if (s.running) setTimeout(pollSend, 4000);
-  } catch (e) { /* transient */ }
-}
-pollSend();
-</script>
-
 <div class="row" style="margin-bottom:18px; justify-content:space-between">
   <div class="row">
     {% for s in ['pending_review','approved','sending','uncertain','sent','undeliverable','bounced','failed','rejected','all'] %}
@@ -36,16 +15,27 @@ pollSend();
          href="/drafts?status_filter={{ s }}&track={{ track }}"
          {% if status_filter==s %}style="color:var(--text);border-color:var(--accent)"{% endif %}>
         {{ s.replace('_',' ') }}
-        {% if s != 'all' %}<span class="muted">{{ counts.get(s, 0) }}</span>{% endif %}
+        {% if s != 'all' %}<span class="muted" data-count="{{ s }}">{{ counts.get(s, 0) }}</span>{% endif %}
       </a>
     {% endfor %}
   </div>
-  {% if counts.get('approved', 0) %}
-  <form method="post" action="/send-approved"
-        onsubmit="return confirm('Send all {{ counts.get('approved',0) }} approved emails? They go out paced 20-45s apart in the background, up to your daily cap.')">
-    <button class="ok" type="submit">Send all approved ({{ counts.get('approved',0) }})</button>
+  {% if plan.approved %}
+  <form method="post" action="/send-approved" id="batch-send"
+        onsubmit="return confirm('Send up to {{ plan.count }} of {{ plan.approved }} approved emails across all tracks?')">
+    <input type="hidden" name="limit" value="{{ plan.count }}">
+    <button class="ok" type="submit" {% if sending or not plan.count %}disabled{% endif %}>
+      {% if sending %}Sending…{% elif plan.count %}Send up to {{ plan.count }} of {{ plan.approved }} approved{% else %}Sending paused{% endif %}
+    </button>
   </form>
   {% endif %}
+</div>
+<div class="muted" style="font-size:13px; margin-bottom:18px">
+  {{ limits.max_sends_per_run }} per batch &middot; {{ limits.daily_send_cap }} per day &middot;
+  {% if limits.send_gap_max == 0 %}No added delay{% elif limits.send_gap_min == limits.send_gap_max %}
+    {{ limits.send_gap_min }}s between attempts{% else %}{{ limits.send_gap_min }}–{{ limits.send_gap_max }}s between attempts{% endif %}
+  &middot; <a href="/settings#limits">Edit limits</a>
+  {% if plan.reason %}<strong>{{ plan.reason }}</strong>{% endif %}
+  {% if limits.drafts_limit and drafts|length == limits.drafts_limit %}Showing up to {{ limits.drafts_limit }} drafts in this view.{% endif %}
 </div>
 
 <div class="row" style="margin-bottom:18px; gap:8px">
@@ -67,7 +57,7 @@ pollSend();
     {% set label = '' if track == 'all' else track_labels.get(track, track) + ' ' %}
     {% if clean %}
     <form id="bulk" method="post" action="/drafts/approve-all" class="row" style="margin-left:auto"
-          onsubmit="return confirm('Approve all {{ clean|length }} {{ label }}drafts on this page?{% if flagged %} The {{ flagged }} flagged by the guard stay in review.{% endif %} Nothing sends until you click Send all approved.')">
+          onsubmit="return confirm('Approve all {{ clean|length }} {{ label }}drafts on this page?{% if flagged %} The {{ flagged }} flagged by the guard stay in review.{% endif %} You choose when to send.')">
       <input type="hidden" name="track" value="{{ track }}">
       {% for d in clean %}<input type="hidden" name="draft_ids" value="{{ d.draft_id }}"><input type="hidden" name="versions" value="{{ review_version(d) }}">{% endfor %}
       {% if flagged %}<span class="muted" style="font-size:13px">{{ flagged }} flagged left for review</span>{% endif %}
@@ -83,7 +73,7 @@ pollSend();
 <div class="banner ok">
   Approved {{ bulk_approved }} draft{{ '' if bulk_approved == 1 else 's' }}. They go out from the
   <a href="/drafts?status_filter=approved&track={{ track }}">approved</a> tab with
-  <em>Send all approved</em>, paced and within your daily cap.
+  the batch size and daily cap in <a href="/settings#limits">Settings</a>.
 </div>
 {% endif %}
 
@@ -149,7 +139,7 @@ pollSend();
   {% endif %}
   {% if d.status == 'approved' %}
   <form method="post" action="/drafts/{{ d.draft_id }}/send" style="margin-top:12px">
-    <button class="ok" type="submit">Send this one now</button>
+    <button class="ok" type="submit" {% if not plan.remaining %}disabled{% endif %}>Send this one now</button>
   </form>
   {% endif %}
   {% endif %}
@@ -157,6 +147,51 @@ pollSend();
 {% endfor %}
 
 <script>
+(() => {
+  const banner = document.getElementById('sendbanner');
+  const text = document.getElementById('sendprogress');
+  const button = document.querySelector('#batch-send button');
+  const requested = new URLSearchParams(location.search).has('sending');
+  let active = {{ sending|tojson }};
+  async function pollSend() {
+    try {
+      const response = await fetch('/send-approved/status');
+      if (!response.ok) throw new Error('Status unavailable');
+      const state = await response.json();
+      document.querySelectorAll('[data-count]').forEach(el => {
+        el.textContent = state.counts[el.dataset.count] || 0;
+      });
+      if (state.running) {
+        active = true;
+        banner.hidden = false;
+        if (button) { button.disabled = true; button.textContent = 'Sending…'; }
+        const p = state.progress;
+        const summary = p ? p.sent + ' sent, ' + p.failed + ' failed out of ' + p.total + ' planned.' : 'Starting batch…';
+        text.textContent = summary + ' ' + (state.log.at(-1) || '');
+      } else {
+        if (active || requested) {
+          banner.hidden = false;
+          text.textContent = state.summary?.detail || 'Batch inactive. Check the sending and uncertain tabs before retrying.';
+        }
+        if (active && document.querySelector('.review')) {
+          text.textContent += ' Refresh after saving your edits to update the queue.';
+        } else if (active) {
+          const url = new URL(location.href);
+          url.searchParams.set('sending', '1');
+          location.replace(url);
+        }
+        return;
+      }
+    } catch (error) {
+      if (!active && !requested) return;
+      banner.hidden = false;
+      text.textContent = 'Reconnecting to the sender…';
+    }
+    setTimeout(pollSend, 4000);
+  }
+  pollSend();
+})();
+
 const bulk = document.getElementById('bulk');
 if (bulk) {
   const fields = Array.from(document.querySelectorAll('.review input[type=text], .review textarea'));

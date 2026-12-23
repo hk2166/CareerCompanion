@@ -22,11 +22,12 @@ def _strip_html(raw):
     return re.sub(r"\s+", " ", text).strip()
 
 
-def fetch_jobs():
+def fetch_jobs(*, limit=PAGES_PER_QUERY):
     out, seen = [], set()
     for category in CATEGORIES:
         for level in LEVELS:
-            for page in range(PAGES_PER_QUERY):
+            previous = None
+            for page in range(limit):
                 try:
                     resp = safe_get(API_URL, params={
                         "category": category, "level": level, "page": page})
@@ -35,8 +36,9 @@ def fetch_jobs():
                     results = resp.json().get("results", [])
                 except Exception:
                     break
-                if not results:
+                if not results or results == previous:
                     break
+                previous = results
                 for j in results:
                     if not isinstance(j, dict) or j.get("id") in seen:
                         continue

@@ -22,7 +22,7 @@ def draft(index=1, status="approved", **fields):
 
 @pytest.fixture(autouse=True)
 def fake_delivery(monkeypatch):
-    monkeypatch.setattr(sender, "SEND_GAP_RANGE", (0, 0))
+    store.save_settings({"send_gap_min": 0, "send_gap_max": 0})
     monkeypatch.setattr(sender, "_resume_attachment", lambda d: (b"fixture", "CV.pdf"))
     monkeypatch.setattr(mailcheck, "check", lambda email: {"result": "valid"})
     send = Mock(return_value="message-id")
@@ -74,6 +74,7 @@ def test_only_one_send_can_take_last_slot(monkeypatch, fake_delivery, batch_firs
 def test_batch_rechecks_cap_between_sends(monkeypatch, fake_delivery):
     draft(1)
     draft(2)
+    store.save_settings({"send_gap_min": 1, "send_gap_max": 1})
     monkeypatch.setattr(sender.time, "sleep", lambda _: store.save_settings({"daily_send_cap": 0}))
     result = sender.send_approved_batch()
     assert result["skipped_cap"] and fake_delivery.call_count == 1
@@ -193,3 +194,122 @@ def test_address_cleanup_cannot_delete_delivery_history():
     store.claim_draft_for_send(d)
     assert store.delete_contact(1) is False
     assert store.get_draft(d)["status"] == "sending"
+
+
+def test_limit_form_legacy_defaults_high_values_and_profile_independence(monkeypatch):
+    from app import config
+
+    client = TestClient(main.app)
+    monkeypatch.setattr(config, "MAX_SENDS_PER_RUN", 15)
+    monkeypatch.setattr(config, "MAX_CONTACTS_PER_COMPANY", 2)
+    store.save_settings({"sender_name": "Example", "daily_send_cap": 200})
+    settings = client.get("/settings").text
+    assert 'name="max_sends_per_run" value="15"' in settings
+    assert 'name="max_contacts_per_company" value="2"' in settings
+    assert 'max="200"' not in settings
+    values = {key: 1250 for key in config.limit_defaults()}
+    assert client.post("/settings", data=values).status_code == 200
+    assert store.get_settings()["sender_name"] == "Example"
+    assert client.post("/settings", data={"sender_name": "New"}).status_code == 200
+    assert store.get_settings()["sender_name"] == "New"
+    for key in values:
+        assert store.get_settings()[key] == 1250
+    assert 'name="company_limit" value="1250"' in client.get("/").text
+    zeros = {key: 0 for key in values}
+    result = client.post("/settings", data=zeros)
+    assert result.status_code == 200
+    for key in zeros:
+        assert store.get_settings()[key] == 0
+        assert f'name="{key}" value="0"' in result.text
+    assert "CV uploads paused" in result.text
+    assert client.post("/settings/upload-cv", files={"cv_file": ("cv.txt", b"foo")}).status_code == 400
+
+
+@pytest.mark.parametrize("bad", [{"send_gap_min": 100, "send_gap_max": 20},
+                                  {"max_sends_per_run": "-1"}, {"company_limit": "2.5"},
+                                  {"max_contacts_per_company": ""}])
+def test_invalid_limits_do_not_partially_save(bad):
+    before = store.get_settings()
+    response = TestClient(main.app).post("/settings", data={**bad, "daily_send_cap": 900})
+    assert response.status_code == 400
+    assert store.get_settings() == before
+
+
+def test_batch_matches_confirmed_count_even_when_limits_increase(fake_delivery):
+    client = TestClient(main.app)
+    for i in range(4):
+        draft(i)
+    store.save_settings({"max_sends_per_run": 2, "daily_send_cap": 500, "drafts_limit": 1})
+    page = client.get("/drafts?status_filter=approved").text
+    assert 'Send up to 2 of 4 approved' in page
+    assert 'name="limit" value="2"' in page
+    assert page.count("Send this one now") == 1
+    store.save_settings({"max_sends_per_run": 400})
+    summary = sender.send_approved_batch(limit=2)
+    assert summary["remaining"] == 2 and fake_delivery.call_count == 2
+    assert "count confirmed" in summary["detail"]
+
+
+def test_simulated_large_batch_has_no_hidden_env_ceiling(monkeypatch):
+    from app import config
+
+    monkeypatch.setattr(config, "MAX_SENDS_PER_RUN", 15)
+    monkeypatch.setattr(store, "used_today_count", lambda: 55)
+    monkeypatch.setattr(store, "sent_today_count", lambda: 55 + transport.call_count)
+    monkeypatch.setattr(store, "count_drafts_by_status", lambda: {"approved": 110 - transport.call_count})
+    monkeypatch.setattr(store, "draft_queue", lambda status, limit: [{"draft_id": n} for n in range(limit)])
+    transport = Mock(return_value=(True, "fake"))
+    monkeypatch.setattr(sender, "send_draft", transport)
+    wait = Mock()
+    monkeypatch.setattr(sender.time, "sleep", wait)
+    store.save_settings({"daily_send_cap": 200})
+    assert "batch size" in sender.send_approved_batch()["detail"]
+    assert transport.call_count == 15
+    transport.reset_mock()
+    store.save_settings({"max_sends_per_run": 110})
+    result = sender.send_approved_batch()
+    assert result["sent"] == 110 and result["remaining"] == 0
+    wait.assert_not_called()
+
+
+def test_batch_zero_and_daily_budget_are_different(fake_delivery):
+    first = draft()
+    draft(2)
+    draft(3)
+    store.save_settings({"max_sends_per_run": 0, "daily_send_cap": 2})
+    result = sender.send_approved_batch()
+    assert result["skipped_cap"] and "Batch sending paused" in result["detail"]
+    fake_delivery.assert_not_called()
+    assert sender.send_single(first)[0]
+    store.save_settings({"max_sends_per_run": 999})
+    result = sender.send_approved_batch()
+    assert "remaining allowance" in result["detail"]
+    assert result["sent"] == 1 and result["remaining"] == 1
+
+
+def test_batch_pause_during_validation_leaves_draft_approved(fake_delivery, monkeypatch):
+    first = draft()
+
+    def pause(_):
+        store.save_settings({"max_sends_per_run": 0})
+        return {"result": "valid"}
+
+    monkeypatch.setattr(mailcheck, "check", pause)
+    result = sender.send_approved_batch()
+    assert result["skipped_cap"] and store.get_draft(first)["status"] == "approved"
+    fake_delivery.assert_not_called()
+
+
+def test_fixed_gap_and_live_progress(monkeypatch, fake_delivery):
+    draft()
+    draft(2)
+    store.save_settings({"send_gap_min": 3, "send_gap_max": 3})
+    sleeper = Mock()
+    monkeypatch.setattr(sender.time, "sleep", sleeper)
+    monkeypatch.setattr(main, "_send_state", {"running": True, "log": [], "summary": None})
+    main._background_send(main._send_state, 2)
+    sleeper.assert_called_once_with(3)
+    payload = TestClient(main.app).get("/send-approved/status").json()
+    assert payload["progress"] == {"total": 2, "sent": 2, "failed": 0}
+    assert payload["counts"] == {"sent": 2}
+    assert payload["running"] is False

@@ -208,3 +208,10 @@ def test_unconfirmed_guess_is_not_sent(monkeypatch):
 def test_unexpected_validation_shape_is_unknown(monkeypatch, payload):
     _fake_post(monkeypatch, [(200, payload)])
     assert mailcheck.check("person@example.test")["result"] == "unknown"
+
+
+def test_zero_retries_still_requires_one_address_check(monkeypatch):
+    store.save_settings({"max_address_retries": 0})
+    calls = _fake_post(monkeypatch, [(503, {})])
+    assert mailcheck.check("person@example.test")["result"] == "unknown"
+    assert len(calls) == 1

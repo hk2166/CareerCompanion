@@ -13,17 +13,24 @@ from app import config, store, enrich, drafter, profiles, starter, usage
 from scraper.fetch import fetch_all, filter_postings
 
 
-def run_pipeline(*, do_enrich=True, do_draft=True, company_limit=25, log=None):
+def run_pipeline(*, do_enrich=True, do_draft=True, company_limit=None, log=None):
     """One full pass. Returns a summary dict.
 
     company_limit bounds contact discovery. Drafting and address checks also
     make provider requests.
     """
+    if company_limit is not None and company_limit < 0:
+        raise ValueError("Company limit cannot be negative.")
     with usage.RunUsage() as counts:
         return _run(do_enrich, do_draft, company_limit, log, counts)
 
 
 def _run(do_enrich, do_draft, company_limit, log, counts):
+    settings = {**config.limit_defaults(), **store.get_settings()}
+    if company_limit is None:
+        company_limit = settings["company_limit"]
+    contacts_limit = settings["max_contacts_per_company"]
+    draft_limit = settings["max_drafts_per_run"]
     lines = []
 
     def _log(msg):
@@ -47,11 +54,14 @@ def _run(do_enrich, do_draft, company_limit, log, counts):
             _log(f"Could not load starter job boards: {e}")
         _log("Fetching from all sources...")
         ats = store.get_ats_companies()
-        raw = fetch_all(ats, log=_log)
+        source_limits = {name: settings[f"{name}_limit"] for name in
+                         ("themuse", "arbeitnow", "himalayas", "jobicy", "hackernews")}
+        raw = fetch_all(ats, log=_log, source_limits=source_limits)
         summary["jobs_fetched"] = len(raw)
         _log(f"Total postings fetched: {len(raw)}")
 
-        matched = filter_postings(raw, location_mode=config.LOCATION_MODE)
+        matched = filter_postings(raw, location_mode=config.LOCATION_MODE,
+                                  max_years=settings["max_years_experience"])
         summary["jobs_matched"] = len(matched)
         by_track = {}
         for m in matched:
@@ -86,11 +96,13 @@ def _run(do_enrich, do_draft, company_limit, log, counts):
                 _log(f"Newsletter leads for manual review on the dashboard: {manual}")
 
         # ── 3. Enrich ────────────────────
-        if do_enrich:
+        if do_enrich and not (company_limit and contacts_limit):
+            _log("Contact lookup paused by company or contact limit in Settings.")
+        elif do_enrich:
             pending = store.companies_by_state("new", limit=company_limit)
             if pending:
                 _log(f"Enriching {len(pending)} companies (CEO / CTO / HR)...")
-                found = _enrich_companies(pending, _log)
+                found = _enrich_companies(pending, _log, contacts_limit)
                 summary["contacts_found"] = found
             else:
                 _log("No companies awaiting enrichment.")
@@ -99,14 +111,15 @@ def _run(do_enrich, do_draft, company_limit, log, counts):
         # Each posting is drafted from the resume track that fits it (see
         # app/profiles.py), so drafting works even before anything is filled
         # into Settings. Dashboard Settings, if present, layer on top.
-        if do_draft:
-            settings = store.get_settings()
+        if do_draft and not draft_limit:
+            _log("Drafting paused in Settings.")
+        elif do_draft:
             if not profiles.has_profile(settings):
                 _log("Skipping drafting: set up your profile first "
                      "(Settings -> upload your CV).")
                 todo = []
             else:
-                todo = store.contacts_without_drafts(limit=company_limit * 3)
+                todo = store.contacts_without_drafts(limit=draft_limit)
             if todo:
                 from app import llm
                 _log(f"Drafting {len(todo)} emails with {llm.active_model()} "
@@ -131,7 +144,7 @@ def _run(do_enrich, do_draft, company_limit, log, counts):
         raise
 
 
-def _enrich_companies(companies, log):
+def _enrich_companies(companies, log, contacts_limit):
     """Domain + contact discovery, parallelized across companies."""
     total_contacts = 0
     jobs = store.latest_jobs(c["id"] for c in companies)
@@ -142,7 +155,7 @@ def _enrich_companies(companies, log):
         domain, method = enrich.find_domain(company["name"], posting_email)
         if not domain:
             return company, None, method, []
-        contacts = enrich.find_contacts(company["name"], domain)
+        contacts = enrich.find_contacts(company["name"], domain, limit=contacts_limit)
         return company, domain, method, contacts
 
     with ThreadPoolExecutor(max_workers=8) as pool:

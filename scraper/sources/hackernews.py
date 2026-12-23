@@ -28,14 +28,14 @@ def _get_json(url):
         return None
 
 
-def _find_latest_hiring_thread():
+def _find_latest_hiring_thread(limit):
     """whoishiring posts three thread types monthly (hiring / seeking work /
     freelancer); scan their recent submissions for the newest 'who is
     hiring' story. No hardcoded thread id, so this keeps working every month."""
     data = _get_json(f"{HN_BASE}/user/whoishiring.json")
     if not isinstance(data, dict):
         return None
-    for item_id in (data.get("submitted") or [])[:20]:
+    for item_id in (data.get("submitted") or [])[:limit]:
         item = _get_json(f"{HN_BASE}/item/{item_id}.json")
         if not item:
             continue
@@ -118,8 +118,8 @@ def _fetch_comment(comment_id):
     }
 
 
-def fetch_jobs():
-    thread = _find_latest_hiring_thread()
+def fetch_jobs(*, limit=20):
+    thread = _find_latest_hiring_thread(limit)
     if not thread:
         return []
     comment_ids = thread.get("kids", [])

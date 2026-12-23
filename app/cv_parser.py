@@ -59,15 +59,15 @@ def _extract_docx(raw_bytes):
     return "\n".join(parts)
 
 
-def extract_text(raw_bytes, filename):
+def extract_text(raw_bytes, filename, *, max_bytes=MAX_UPLOAD_BYTES):
     """Returns plain text from a PDF/DOCX/TXT resume. Raises RuntimeError
     with a message suitable to show the user on anything that goes wrong."""
     if not raw_bytes:
         raise RuntimeError("The uploaded file is empty.")
-    if len(raw_bytes) > MAX_UPLOAD_BYTES:
+    if len(raw_bytes) > max_bytes:
         raise RuntimeError(
             f"File is too large ({len(raw_bytes) // 1024 // 1024}MB) -- "
-            f"resumes should be under {MAX_UPLOAD_BYTES // 1024 // 1024}MB."
+            f"resumes should be under {max_bytes // 1024 // 1024}MB."
         )
 
     ext = (filename or "").rsplit(".", 1)[-1].lower() if "." in (filename or "") else ""
@@ -110,8 +110,8 @@ def parse_profile_from_text(resume_text):
     )
 
 
-def profile_from_upload(raw_bytes, filename):
+def profile_from_upload(raw_bytes, filename, *, max_bytes=MAX_UPLOAD_BYTES):
     """One call: bytes in, ExtractedProfile out. Raises RuntimeError with a
     user-facing message at any failure point."""
-    text = extract_text(raw_bytes, filename)
+    text = extract_text(raw_bytes, filename, max_bytes=max_bytes)
     return parse_profile_from_text(text)

@@ -288,10 +288,15 @@ def find_role_inbox(domain, skip=()):
 
 # ── Public entry point ────────────────────────────────────────────────────
 
-def find_contacts(company_name, domain):
+def find_contacts(company_name, domain, *, limit=None):
     """Returns a list of contact dicts ready for the `contacts` table, every
     address checked. Never raises -- a company that can't be enriched, or
     where no address takes mail, returns []."""
+    if limit is None:
+        from app import store
+        limit = store.get_settings()["max_contacts_per_company"]
+    if limit <= 0:
+        return []
     try:
         people = _search_domain(domain)
     except Exception:
@@ -303,17 +308,24 @@ def find_contacts(company_name, domain):
         if persona:
             targets.append((persona, p))
 
-    # One per persona, CEO/CTO/HR -- avoids 3 emails to the same exec team.
+    # Prefer one of each role. A larger explicit budget can include more people.
     rank = {"hr": 0, "ceo": 1, "cto": 2}
     targets.sort(key=lambda t: rank.get(t[0], 9))
-    seen_personas, picked = set(), []
-    for persona, p in targets:
-        if persona in seen_personas:
+    first, extra = {}, []
+    seen = set()
+    for persona, person in targets:
+        lead_id = person.get("id")
+        if lead_id and lead_id in seen:
             continue
-        seen_personas.add(persona)
-        picked.append((persona, p))
-        if len(picked) >= config.MAX_CONTACTS_PER_COMPANY:
-            break
+        seen.add(lead_id)
+        if persona in first:
+            extra.append((persona, person))
+        else:
+            first[persona] = person
+    picked = list(first.items())
+    if limit > len(rank):
+        picked.extend(extra)
+    picked = picked[:limit]
 
     revealed = {}
     lead_ids = [p.get("id") for _, p in picked if p.get("id")]
@@ -324,6 +336,7 @@ def find_contacts(company_name, domain):
             revealed = {}
 
     out = []
+    used = set()
     for persona, p in picked:
         first = p.get("firstName", "") or ""
         last = p.get("lastName", "") or ""
@@ -341,6 +354,9 @@ def find_contacts(company_name, domain):
         if not resolved:
             continue
         email, source, verified = resolved
+        if email.casefold() in used:
+            continue
+        used.add(email.casefold())
 
         out.append({
             "full_name": f"{first} {last}".strip(),

@@ -1,20 +1,139 @@
 {% extends "base.html" %}
 {% set active = 'settings' %}
+{% block head %}
+<style>
+  .limits { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)); gap:12px 22px }
+  .limits label { color:var(--text); font-weight:550; margin:0 }
+  .limits input { margin-top:6px; font-variant-numeric:tabular-nums }
+  .limits small, .hint { display:block; color:var(--muted); font-size:13px; font-weight:400; margin:6px 0 0 }
+  #limits h2, #limits summary { font-size:17px; margin:0 0 14px; font-weight:650 }
+  #limits summary { cursor:pointer; margin-bottom:0 }
+  #limits details[open] summary { margin-bottom:14px }
+  #limits .preview { background:var(--accent-soft); border-radius:10px; padding:12px 14px; margin-top:16px; line-height:1.55 }
+  #limits .actions { display:flex; align-items:center; gap:10px 16px; flex-wrap:wrap;
+    position:sticky; bottom:12px; padding:12px 16px; border-radius:var(--radius);
+    background:var(--panel); box-shadow:var(--shadow-lg); border:1px solid var(--border) }
+  #limits input { scroll-margin:140px 0 }
+  #profile, #limits { scroll-margin-top:100px }
+</style>
+{% endblock %}
+{% macro number(key, label, hint='') %}
+  <label>{{ label }}
+    <input type="number" name="{{ key }}" value="{{ s[key] }}" min="0" step="1" required>
+    {% if hint %}<small>{{ hint }}</small>{% endif %}
+  </label>
+{% endmacro %}
 {% block body %}
-
 <h1>Settings</h1>
-<p class="sub">Your profile and send limits stay on this computer. The configured AI provider reads your CV when you use extraction.</p>
+<p class="sub">Changes stay on this computer. {% if not cv_token %}<a href="#limits">Limits</a> &middot;{% endif %} <a href="#profile">Profile and CV</a></p>
+{% if saved %}<div class="banner ok" role="status">Saved.</div>{% endif %}
+{% if cv_error %}<div class="banner bad" role="alert">{{ cv_error }}</div>{% endif %}
+{% if not cv_token %}
+<form method="post" action="/settings" id="limits">
+  <section class="panel">
+    <h2>Sending</h2>
+    <div class="limits">
+      {{ number("daily_send_cap", "Daily send cap", "0 pauses all new sends. Resets at midnight UTC.") }}
+      {{ number("max_sends_per_run", "Emails per batch", "0 pauses batches. Single sends still use the daily cap.") }}
+      {{ number("send_gap_min", "Minimum delay (seconds)", "Between attempts in a batch.") }}
+      {{ number("send_gap_max", "Maximum delay (seconds)", "Set both delays to 0 for no added wait.") }}
+    </div>
+    <div class="preview">
+      <strong id="next-count" aria-live="polite">Next batch &middot; up to {{ plan.count }} of {{ plan.approved }} approved</strong>
+      <div>{{ sent_today }} sent today &middot; <span id="slots">{{ plan.remaining }}</span> daily slots left</div>
+    </div>
+    <p class="hint">Lowering a cap can stop a running batch. Larger batches and new delays apply to your next send.
+      Gmail can still limit delivery. Saving here never sends mail.</p>
+  </section>
+
+  <section class="panel">
+    <h2>Jobs, contacts and drafts</h2>
+    <div class="limits">
+      {{ number("company_limit", "Companies to enrich per run", "0 skips contact lookup.") }}
+      {{ number("max_contacts_per_company", "Contacts per company", "0 skips lookup. Above 3 allows multiple people in the same role.") }}
+      {{ number("max_drafts_per_run", "AI drafts per run", "0 skips drafting, including for existing contacts.") }}
+      {{ number("max_draft_retries", "Rewrites per flagged draft", "0 keeps the first draft for review.") }}
+    </div>
+    <p class="hint">High limits can increase charges for lookup, verification and AI. The pipeline stops at review.</p>
+  </section>
+
+  <details class="panel" {% if cv_error %}open{% endif %}>
+    <summary>Job sources</summary>
+    <div class="limits">
+      {{ number("themuse_limit", "The Muse pages per search") }}
+      {{ number("arbeitnow_limit", "Arbeitnow pages") }}
+      {{ number("himalayas_limit", "Himalayas jobs") }}
+      {{ number("jobicy_limit", "Jobicy jobs per industry") }}
+      {{ number("hackernews_limit", "Hacker News threads to check") }}
+    </div>
+    <p class="hint">0 skips that source. Job boards may return fewer results. Other feeds and company boards keep their usual coverage.</p>
+  </details>
+  <details class="panel" {% if cv_error %}open{% endif %}>
+    <summary>Experience, writing, CV and address checks</summary>
+    <div class="limits">
+      {{ number("max_years_experience", "Maximum required years", "0 keeps jobs requiring no experience or with no stated minimum.") }}
+      {{ number("max_body_words", "Body length (words)", "0 turns off the length warning.") }}
+      {{ number("max_subject_chars", "Subject length (characters)", "0 turns off the length warning.") }}
+      {{ number("max_address_retries", "Address check retries", "0 checks once. Sending still requires a valid check.") }}
+      {{ number("max_cv_mb", "CV upload size (MB)", "0 pauses new uploads. Your current CV stays in use.") }}
+    </div>
+  </details>
+  <details class="panel" {% if cv_error %}open{% endif %}>
+    <summary>Lists and CSV export</summary>
+    <div class="limits">
+      {{ number("drafts_limit", "Drafts per view") }}
+      {{ number("companies_limit", "Companies per view") }}
+      {{ number("recent_runs_limit", "Recent runs") }}
+      {{ number("newsletter_limit", "Newsletter leads") }}
+      {{ number("csv_roles_limit", "Job titles per CSV row") }}
+    </div>
+    <p class="hint">0 shows all items. These limits only affect what you see or export.</p>
+  </details>
+  <div class="actions">
+    <button type="submit">Save limits</button>
+    <a href="/drafts?status_filter=approved">Review approved drafts</a>
+    <span class="muted" role="status" id="unsaved" hidden>Unsaved changes</span>
+  </div>
+</form>
+<script>
+(() => {
+  const form = document.getElementById('limits');
+  const fields = form.elements;
+  const preview = document.getElementById('next-count');
+  const update = () => {
+    const low = fields.send_gap_min, high = fields.send_gap_max;
+    high.setCustomValidity(low.valueAsNumber > high.valueAsNumber ? 'Enter a maximum at least as large as the minimum.' : '');
+    const daily = fields.daily_send_cap.valueAsNumber;
+    const batch = fields.max_sends_per_run.valueAsNumber;
+    const available = Math.max(0, daily - {{ plan.used }});
+    document.getElementById('slots').textContent = Number.isInteger(available) ? available : '–';
+    const next = Math.min({{ plan.approved }}, batch, available);
+    preview.textContent = !Number.isInteger(next) || next < 0 ? 'Enter whole numbers of 0 or more.'
+      : daily === 0 ? 'Sending paused' : batch === 0 ? 'Batch sending paused'
+      : 'Next batch · up to ' + next + ' of {{ plan.approved }} approved';
+  };
+  form.addEventListener('input', () => {
+    update();
+    document.getElementById('unsaved').hidden = !Array.from(form.querySelectorAll('input')).some(el => el.value !== el.defaultValue);
+  });
+  form.addEventListener('invalid', event => {
+    const section = event.target.closest('details');
+    if (section) section.open = true;
+  }, true);
+  update();
+})();
+</script>
+{% endif %}
+<h2 id="profile">Profile and CV</h2>
+{% if cv_notice %}<div class="banner ok">{{ cv_notice }}</div>{% endif %}
 <div class="banner warn">Current attachment &middot; {{ attachment_label }}.
   Saved or seeded Resume variants take priority. Uploaded files are attached unchanged, including any phone number.</div>
-{% if saved %}<div class="banner ok">Saved.</div>{% endif %}
-{% if cv_notice %}<div class="banner ok">{{ cv_notice }}</div>{% endif %}
-{% if cv_error %}<div class="banner bad">{{ cv_error }}</div>{% endif %}
-
+{% if s.max_cv_mb %}
 <div class="panel">
   <strong style="font-size:14px">Fill from a CV</strong>
   <p class="muted" style="font-size:13px; margin:6px 0 12px">
-    Upload a resume (PDF, DOCX, or TXT up to 8 MB) and the AI will read it and fill in
-    your name, headline, and background below. A private preview is staged locally. Click Save to use it.
+    Upload a resume (PDF, DOCX, or TXT up to {{ s.max_cv_mb }} MB) and the configured AI provider will read it and fill in
+    your name, headline, and background below. A private preview is staged locally. Click Save profile to use it.
   </p>
   <form method="post" action="/settings/upload-cv" enctype="multipart/form-data" class="row">
     <input type="file" name="cv_file" accept=".pdf,.docx,.txt" required style="width:auto; flex:1">
@@ -22,6 +141,9 @@
   </form>
 </div>
 
+{% else %}
+<p>CV uploads paused. <a href="#limits">Change the upload limit</a> to enable them.</p>
+{% endif %}
 <div class="panel">
 <form method="post" action="/settings">
   {% if cv_token %}<input type="hidden" name="cv_token" value="{{ cv_token }}">{% endif %}
@@ -41,17 +163,7 @@
   <textarea name="tone_instructions" rows="4"
             placeholder="e.g. Warm and direct. Sound like a curious student, not a salesperson. Lead with a specific project relevant to the role.">{{ s.tone_instructions or '' }}</textarea>
 
-  <label>Daily send cap</label>
-  <input type="number" name="daily_send_cap" value="{{ s.get('daily_send_cap', 15) }}"
-         min="0" max="200" style="width:120px">
-  <p class="muted" style="font-size:13px; margin-top:6px">
-    Set to 0 to pause new sends. The cap resets at midnight UTC. For cold outreach from a personal Gmail:
-    ~10/day for the first two weeks, then ramp toward 15&ndash;25. Batch sends are
-    also paced 20&ndash;45s apart automatically. There is an env-level ceiling too
-    (<code>MAX_SENDS_PER_RUN</code>) per batch.
-  </p>
-
-  <div style="margin-top:20px"><button type="submit">Save</button></div>
+  <div style="margin-top:20px"><button type="submit">Save profile</button></div>
 </form>
 </div>
 

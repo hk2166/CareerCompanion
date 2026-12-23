@@ -124,9 +124,9 @@ def test_batch_stops_on_daily_limit(monkeypatch):
     calls = []
     sleeps = []
 
-    monkeypatch.setattr(sender, "SEND_GAP_RANGE", (0, 0))
+    monkeypatch.setattr(store, "count_drafts_by_status", lambda: {"approved": 3})
     monkeypatch.setattr(sender.time, "sleep", lambda s: sleeps.append(s))
-    monkeypatch.setattr(store, "get_settings", lambda: {"daily_send_cap": 25})
+    monkeypatch.setattr(store, "get_settings", lambda: {"daily_send_cap": 25, "send_gap_min": 1, "send_gap_max": 1})
     monkeypatch.setattr(store, "sent_today_count", lambda: 0)
     monkeypatch.setattr(store, "draft_queue", lambda status=None, limit=None: [
         {"draft_id": i, "contact_email": f"c{i}@x.io"} for i in (1, 2, 3)])
@@ -182,9 +182,9 @@ def test_batch_stops_when_no_resume_to_attach(monkeypatch):
     drafts = {i: {"id": i, "draft_id": i, "status": "approved", "contact_id": i,
                   "company_id": 1, "subject": "s", "body": "b"} for i in (1, 2, 3)}
     sleeps, attempts = [], []
-    monkeypatch.setattr(sender, "SEND_GAP_RANGE", (0, 0))
+    monkeypatch.setattr(store, "count_drafts_by_status", lambda: {"approved": 3})
     monkeypatch.setattr(sender.time, "sleep", lambda s: sleeps.append(s))
-    monkeypatch.setattr(store, "get_settings", lambda: {"daily_send_cap": 25})
+    monkeypatch.setattr(store, "get_settings", lambda: {"daily_send_cap": 25, "send_gap_min": 1, "send_gap_max": 1})
     monkeypatch.setattr(store, "sent_today_count", lambda: 0)
     monkeypatch.setattr(store, "draft_queue", lambda status=None, limit=None: [
         {"draft_id": i, "contact_email": f"c{i}@x.io"} for i in (1, 2, 3)])

@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from scraper.filter import matches, seniority_signal, role_category, location_signal
 from scraper.contact import extract_contact_email
+from scraper.keywords import MAX_YEARS_EXPERIENCE
 from scraper.sources.util import normalize_date, valid_uid
 from scraper.sources import (
     greenhouse, lever, ashby, workable, smartrecruiters, breezy,
@@ -36,14 +37,18 @@ NO_SLUG_SOURCES = [
 ]
 
 
-def fetch_all(ats_companies, log=print, max_workers=30):
+def fetch_all(ats_companies, log=print, max_workers=30, *, source_limits=None):
     """ats_companies: iterable of (platform, slug) tuples from local storage.
     Each source is isolated -- one failing source never stops the others."""
     postings = []
 
     for label, fn in NO_SLUG_SOURCES:
         try:
-            got = fn()
+            limit = (source_limits or {}).get(label)
+            if limit == 0:
+                log(f"  {label}: paused in Settings")
+                continue
+            got = fn() if limit is None else fn(limit=limit)
             log(f"  {label}: {len(got)} postings")
             postings.extend(got)
         except Exception as e:
@@ -81,7 +86,7 @@ _LOCATION_KEEP = {
 }
 
 
-def filter_postings(postings, location_mode=None):
+def filter_postings(postings, location_mode=None, *, max_years=MAX_YEARS_EXPERIENCE):
     """Keeps only postings that pass the early-career engineering filter and
     normalizes each into the shape the pipeline stores. Tags every match with
     its resume track (role_category) and a location signal. location_mode, when
@@ -93,7 +98,7 @@ def filter_postings(postings, location_mode=None):
         title = p.get("title", "")
         description = p.get("description", "")
         location = p.get("location", "")
-        if not matches(title, description):
+        if not matches(title, description, max_years=max_years):
             continue
         loc_sig = location_signal(location, title, description)
         if keep is not None and loc_sig not in keep:

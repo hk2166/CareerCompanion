@@ -20,12 +20,14 @@ from app.pipeline import run_pipeline  # noqa: E402
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--limit", type=int, default=25,
-                    help="max brand-new companies to enrich (default 25)")
+    ap.add_argument("--limit", type=int,
+                    help="override Settings for new companies to enrich (0 skips lookup)")
     ap.add_argument("--no-draft", action="store_true", help="skip DeepSeek drafting")
     ap.add_argument("--fetch-only", action="store_true",
                     help="fetch and store jobs only, no enrichment or drafting")
     args = ap.parse_args()
+    if args.limit is not None and args.limit < 0:
+        ap.error("--limit cannot be negative")
 
     summary = run_pipeline(
         do_enrich=not args.fetch_only,

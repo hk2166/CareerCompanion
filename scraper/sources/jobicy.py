@@ -20,10 +20,10 @@ def _fetch(params):
     return data.get("jobs", []) if isinstance(data, dict) else []
 
 
-def fetch_jobs():
+def fetch_jobs(*, limit=100):
     jobs, seen = [], set()
     for industry in ("dev", "data-science"):
-        for j in _fetch({"count": 100, "industry": industry}):
+        for j in _fetch({"count": limit, "industry": industry})[:limit]:
             jid = j.get("id") if isinstance(j, dict) else None
             if jid is None or jid in seen:
                 continue

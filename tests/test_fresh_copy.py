@@ -90,7 +90,7 @@ def test_pipeline_skips_drafting_without_profile(fresh, monkeypatch):
                         lambda *a, **k: pytest.fail("drafter must not run"))
     monkeypatch.setattr(store, "contacts_without_drafts",
                         lambda limit=0: pytest.fail("must not look for contacts"))
-    monkeypatch.setattr(pipeline, "fetch_all", lambda ats, log=None: [])
+    monkeypatch.setattr(pipeline, "fetch_all", lambda ats, log=None, **kwargs: [])
     pipeline.run_pipeline(do_enrich=False, do_draft=True, log=logs.append)
     assert any("set up your profile first" in m for m in logs)
 
@@ -114,7 +114,7 @@ def test_upload_route_keeps_cv_in_tmp(fresh, monkeypatch):
 
     class P:
         name, headline, resume_summary = "Zoe", "Eng", "Built"
-    monkeypatch.setattr(cv_parser, "profile_from_upload", lambda raw, fn: P())
+    monkeypatch.setattr(cv_parser, "profile_from_upload", lambda raw, fn, **kw: P())
     r = TestClient(main.app).post("/settings/upload-cv",
                                   files={"cv_file": ("My CV.docx", b"xyz")})
     assert r.status_code == 200 and "attachment is unchanged" in r.text

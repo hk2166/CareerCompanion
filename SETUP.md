@@ -159,8 +159,7 @@ Running it again while the app is up just opens the browser.
 
 1. **Settings.** The dashboard says *"Start here: upload your CV in
    Settings"*. Upload your CV (PDF, DOCX or TXT); the AI fills in the form from
-   it. Check what it extracted, then click **Save**. Drafts are written only
-   from what's here, so add anything the CV leaves out. The daily send cap is
+   it. Check what it extracted, then click **Save profile**. Drafts use the saved profile and résumé, so add anything the CV leaves out. The daily send cap is
    set here too. A value of 0 pauses new sends. Settings must be saved
    within 24 hours of extraction. A saved or seeded Resume PDF takes priority
    over an uploaded CV. Use **Download for review** to check the attachment.
@@ -168,10 +167,11 @@ Running it again while the app is up just opens the browser.
    **Run now** and watch the live log.
 3. **Review queue.** Read every draft, edit anything that's off, **Approve**
    the good ones and **Reject** the rest.
-4. **Send.** Approved drafts can be sent one at a time or with **Send all
-   approved**, which is capped by your daily limit and spaced 20-45 seconds
-   apart. Each send reserves a daily slot until it succeeds or fails.
-   The daily count resets at midnight UTC.
+4. **Send.** Check **Settings → Limits** for daily and batch caps and the
+   delay between attempts. The queue previews the count you can confirm.
+   Each batch ends after at most that many attempts. The daily cap covers
+   both single and batch sends and resets at midnight UTC. Set both delays
+   to zero for no added wait. A zero batch size pauses batch sending only.
 
 If a send was interrupted, inspect **sending** and **uncertain** in the
 review queue. Check the address and subject in Gmail Sent. Confirming a sent
@@ -179,7 +179,7 @@ message records it locally. Confirming absence requires a fresh review before
 another attempt. Resolve only after the original send has stopped.
 
 Start small: send two or three approved drafts one at a time, and check them
-in your Gmail **Sent** folder, before you use **Send all approved**.
+in your Gmail **Sent** folder, before you start a batch.
 
 Job boards: out of the box the app polls public job feeds (RemoteOK, Hacker
 News "Who is hiring", The Muse, Remotive and more). The starter list of company job boards (Greenhouse, Lever, Ashby, ...) in
@@ -258,7 +258,7 @@ Then run `./start.sh`. Keep the dashboard bound to the loopback interface.
   revoke it at [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords)
   or [myaccount.google.com/permissions](https://myaccount.google.com/permissions).
 - Nothing is sent without you clicking Approve, and two caps limit volume:
-  the daily send cap in Settings and `MAX_SENDS_PER_RUN` in `.env`.
+  the daily send cap and emails per batch, both in **Settings → Limits**.
 - Scraped job text reaches the AI as untrusted data inside explicit
   delimiters, and the prompt tells it never to follow instructions found
   there. Keep that guard if you edit `app/drafter.py`.

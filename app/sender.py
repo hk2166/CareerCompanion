@@ -1,18 +1,8 @@
 """Sends approved drafts. The only place in the app that actually emails.
 
-Two independent caps guard this:
-  * app_settings.daily_send_cap  -- editable from the dashboard
-  * config.MAX_SENDS_PER_RUN     -- env-level hard ceiling per batch
-
-A draft only becomes sendable once you approve it in the review queue, so
-this never touches anything DeepSeek generated but you haven't seen. The
-recipient address is checked right before Gmail (app/mailcheck.py); a dead
-one is marked 'undeliverable' instead of bouncing.
-
-Batch sends are PACED: a randomized 20-45s gap between emails, because a
-burst of identical-pattern cold emails in the same second is exactly what
-trips Gmail's spam heuristics. That pacing is why send_approved_batch is a
-slow call -- run it via the background endpoint, not inline in a request.
+The daily allowance includes individual sends and reservations. A batch
+takes a snapshot of approved drafts, bounded by the confirmed count and
+the saved batch limit. Reducing either cap can stop an active batch.
 """
 
 import random
@@ -24,8 +14,7 @@ from datetime import datetime, timezone
 from app import (config, drafter, guard, store, gmail_client, mailcheck,
                  profiles, resume)
 
-# Randomized delay between batch sends (seconds). Bursts hurt deliverability.
-SEND_GAP_RANGE = (20, 45)
+BATCH_STOP = "Batch limit reduced. Remaining drafts stay approved."
 
 NO_RESUME_DETAIL = ("no resume to attach: upload your CV in Settings "
                     "or save one on the Resume page")
@@ -100,15 +89,15 @@ def send_single(draft_id):
     return send_draft(draft_id)
 
 
-def send_draft(draft_id):
+def send_draft(draft_id, *, batch_position=None):
     """Serialize just this draft until the delivery result is persisted."""
     with store.delivery_lock(draft_id) as acquired:
         if not acquired:
             return False, "This draft is already being sent."
-        return _send_locked(draft_id)
+        return _send_locked(draft_id, batch_position)
 
 
-def _send_locked(draft_id):
+def _send_locked(draft_id, batch_position):
     draft = store.get_draft(draft_id)
     if not draft:
         return False, "draft not found"
@@ -173,6 +162,9 @@ def _send_locked(draft_id):
                                       "error": f"[not sent] {email}: {reason}"[:500]})
         return False, f"not sent, {reason}"
 
+    if batch_position is not None and batch_position > _batch_cap(store.get_settings()):
+        store.update_draft(draft_id, {"status": "approved"})
+        return False, BATCH_STOP
     if not store.delivery_allowed(draft_id):
         return False, "Daily cap reached or the draft is no longer available."
     try:
@@ -204,66 +196,103 @@ def _send_locked(draft_id):
     return True, message_id
 
 
-def send_approved_batch(limit=None, log=None):
-    """Sends every approved draft, up to the smaller of the dashboard cap,
-    the env ceiling, and any explicit limit passed in -- with a randomized
-    pause between sends (see SEND_GAP_RANGE). Returns a summary dict.
+def _batch_cap(settings):
+    return settings.get("max_sends_per_run", config.MAX_SENDS_PER_RUN)
 
-    Slow by design; call it from a background thread (app/main.py does)."""
+
+def batch_plan(settings, approved, limit=None):
+    """Shared preview and execution budget. The store rechecks every claim."""
+    batch = _batch_cap(settings)
+    daily = settings["daily_send_cap"]
+    used = store.used_today_count()
+    remaining = max(0, daily - used)
+    count = min(approved, remaining, batch)
+    if limit is not None:
+        count = min(count, max(0, limit))
+    if not daily:
+        reason = "Sending paused. The daily cap is zero."
+    elif not remaining:
+        reason = "Daily cap reached. All slots are used or reserved."
+    elif not batch:
+        reason = "Batch sending paused. The batch limit is zero."
+    elif count == approved:
+        reason = ""
+    elif count == remaining:
+        reason = "Limited by today's remaining allowance."
+    elif count == batch:
+        reason = "Limited by the batch size in Settings."
+    else:
+        reason = "Limited to the count confirmed on the review page."
+    return {"count": count, "approved": approved, "remaining": remaining, "used": used, "reason": reason}
+
+
+def _wait_between_attempts(settings, position):
+    """Break long waits into short intervals so a pause takes effect promptly."""
+    seconds = random.randint(settings["send_gap_min"], settings["send_gap_max"])
+    while seconds > 0:
+        interval = min(seconds, 5)
+        time.sleep(interval)
+        seconds -= interval
+        current = store.get_settings()
+        if position > _batch_cap(current):
+            return BATCH_STOP
+        if not current["daily_send_cap"]:
+            return "Daily cap reached. Sending paused."
+    return ""
+
+
+def send_approved_batch(limit=None, log=None, progress=None):
+    """Attempt at most one batch. Never expand a batch after confirmation."""
     _log = log or (lambda m: None)
-    lock = _batch_lock
-    if not lock.acquire(blocking=False):
+    if not _batch_lock.acquire(blocking=False):
         return {"sent": 0, "failed": 0, "skipped_cap": False,
                 "detail": "a batch send is already running"}
     try:
-        settings = store.get_settings()
-        daily_cap = int(settings.get("daily_send_cap", 15))
-        already_sent = store.sent_today_count()
-        remaining_today = max(0, daily_cap - already_sent)
+        settings = {**config.limit_defaults(), **store.get_settings()}
+        total = store.count_drafts_by_status().get("approved", 0)
+        plan = batch_plan(settings, total, limit)
+        if not plan["count"]:
+            return {"sent": 0, "failed": 0, "skipped_cap": bool(plan["reason"]),
+                    "detail": plan["reason"] or "No approved drafts to send."}
 
-        ceiling = min(remaining_today, config.MAX_SENDS_PER_RUN)
-        if limit is not None:
-            ceiling = min(ceiling, int(limit))
-
-        if ceiling <= 0:
-            return {"sent": 0, "failed": 0, "skipped_cap": True,
-                    "detail": f"daily cap reached ({already_sent}/{daily_cap} sent today)"}
-
-        approved = store.draft_queue(status="approved", limit=ceiling)
+        approved = store.draft_queue(status="approved", limit=plan["count"])
         sent = failed = 0
-        limit_hit = no_resume = False
         errors = []
         stopped = ""
-        for n, row in enumerate(approved[:ceiling]):
-            if n:  # pause between sends, not before the first
-                time.sleep(random.uniform(*SEND_GAP_RANGE))
-            ok, detail = send_draft(row["draft_id"])
+        if progress:
+            progress(len(approved), 0, 0)
+        for position, row in enumerate(approved, 1):
+            if position > 1:
+                current = {**settings, **store.get_settings()}
+                if position > _batch_cap(current):
+                    stopped = BATCH_STOP
+                    break
+                stopped = _wait_between_attempts(current, position)
+                if stopped:
+                    break
+            ok, detail = send_draft(row["draft_id"], batch_position=position)
             if ok:
                 sent += 1
                 _log(f"  sent -> {row.get('contact_email')}")
-            elif detail.startswith(("Daily cap reached", "Delivery uncertain")):
+            elif (detail.startswith(("Daily cap reached", "Delivery uncertain"))
+                  or detail in (DAILY_LIMIT_DETAIL, NO_RESUME_DETAIL, BATCH_STOP)):
                 stopped = detail
                 _log(detail)
-                break
-            elif detail == DAILY_LIMIT_DETAIL:
-                _log(f"  ! {detail}")
-                limit_hit = True
-                break
-            elif detail == NO_RESUME_DETAIL:
-                _log(f"  ! {detail}")
-                no_resume = True
                 break
             else:
                 failed += 1
                 errors.append(f"{row.get('contact_email')}: {detail}")
-                _log(f"  ! failed -> {row.get('contact_email')}: {detail}")
+                _log(f"  ! failed -> {errors[-1]}")
+            if progress:
+                progress(len(approved), sent, failed)
 
-        return {"sent": sent, "failed": failed, "skipped_cap": stopped.startswith("Daily cap"),
-                "errors": errors[:10],
-                "detail": f"{sent} sent, {failed} failed "
-                          f"({already_sent + sent}/{daily_cap} today)"
-                          + (f". {stopped}" if stopped else "")
-                          + (f". {DAILY_LIMIT_DETAIL}" if limit_hit else "")
-                          + (f". Stopped: {NO_RESUME_DETAIL}" if no_resume else "")}
+        left = store.count_drafts_by_status().get("approved", 0)
+        reason = stopped or plan["reason"]
+        daily = store.get_settings()["daily_send_cap"]
+        detail = (f"{sent} sent, {failed} failed. {store.sent_today_count()}/{daily} today. "
+                  f"{left} still approved. {reason}").strip()
+        return {"sent": sent, "failed": failed, "remaining": left,
+                "skipped_cap": stopped.startswith("Daily cap") or stopped == BATCH_STOP,
+                "errors": errors[:10], "detail": detail}
     finally:
-        lock.release()
+        _batch_lock.release()

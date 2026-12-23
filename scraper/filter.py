@@ -48,11 +48,11 @@ def extract_min_years_required(description):
     return min(candidates) if candidates else None
 
 
-def matches(title, description=""):
+def matches(title, description="", *, max_years=MAX_YEARS_EXPERIENCE):
     """Return True if this posting is an early-career (intern / new-grad /
     entry / junior) engineering role the candidate would apply to. A senior/leadership
     title, an off-track role (sales/QA/PM/...), or a stated experience
-    requirement above MAX_YEARS_EXPERIENCE all hard-exclude, even over a title
+    requirement above the experience limit all hard-exclude, even over a title
     hit -- this is meant to be a focused, high-signal list, not a wide net."""
     title_l = (title or "").lower()
     desc_l = (description or "").lower()
@@ -68,7 +68,7 @@ def matches(title, description=""):
         return False
 
     min_years = extract_min_years_required(description)
-    if min_years is not None and min_years > MAX_YEARS_EXPERIENCE:
+    if min_years is not None and min_years > max_years:
         return False
 
     return True

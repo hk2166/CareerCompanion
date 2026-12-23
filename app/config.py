@@ -108,8 +108,35 @@ SENDER_EMAIL = os.environ.get("SENDER_EMAIL", "").strip()
 # See scraper/fetch.filter_postings. Default "all" so nothing is dropped.
 LOCATION_MODE = os.environ.get("LOCATION_MODE", "all").strip().lower()
 
-# --- Safety rails ---------------------------------------------------------
-# Hard ceiling on sends per run, independent of the dashboard setting.
+# Legacy .env values seed Settings until a local value is saved.
 MAX_SENDS_PER_RUN = int(os.environ.get("MAX_SENDS_PER_RUN", "25"))
-# Contacts to enrich per company (CEO/CTO/HR -> 3 is the natural cap).
 MAX_CONTACTS_PER_COMPANY = int(os.environ.get("MAX_CONTACTS_PER_COMPANY", "3"))
+
+
+def limit_defaults():
+    """Numeric settings for new installs and stores created before these fields existed."""
+    return {
+        "daily_send_cap": 15,
+        "max_sends_per_run": max(0, MAX_SENDS_PER_RUN),
+        "send_gap_min": 20,
+        "send_gap_max": 45,
+        "company_limit": 25,
+        "max_contacts_per_company": max(0, MAX_CONTACTS_PER_COMPANY),
+        "max_drafts_per_run": 75,
+        "max_draft_retries": 1,
+        "max_years_experience": 3,
+        "themuse_limit": 2,
+        "arbeitnow_limit": 2,
+        "himalayas_limit": 100,
+        "jobicy_limit": 100,
+        "hackernews_limit": 20,
+        "max_address_retries": 2,
+        "max_body_words": 150,
+        "max_subject_chars": 78,
+        "max_cv_mb": 8,
+        "drafts_limit": 500,
+        "companies_limit": 300,
+        "recent_runs_limit": 5,
+        "newsletter_limit": 50,
+        "csv_roles_limit": 6,
+    }

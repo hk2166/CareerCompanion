@@ -86,13 +86,23 @@ optional newsletter RSS feeds.
   for the company. Ties and undated postings use discovery time. Newsletter
   announcements without a company go to the dashboard for manual review.
 - The model drafts a message and the guard checks numbers, names, links,
-  formatting and relevance. A flagged draft gets one retry and any remaining
-  issues are shown to the reviewer. Check all facts yourself.
+  formatting and relevance. Flagged drafts get the configured number of
+  rewrites (one by default). Remaining issues are shown to the reviewer. Check all facts yourself.
 - Approve edited or flagged drafts individually. Bulk approval checks for
   changes to the stored draft and recipient. Approval and sending are separate.
-- Set the daily cap to zero to pause new sends. Single sends and batches
-  share one limit, which resets at midnight UTC. Batches also respect
-  `MAX_SENDS_PER_RUN` and wait 20–45 seconds between attempts.
+- **Settings → Limits** controls daily volume, emails per batch, and the
+  minimum and maximum delay between attempts. Zero daily sends pauses all
+  delivery. A batch size of zero pauses only batches. Two zero delays remove
+  the extra wait. Daily capacity resets at midnight UTC.
+- The queue shows how many attempts fit into your remaining allowance.
+  Lowering a cap can stop a running batch. A larger cap never expands a
+  confirmed batch. Start each new batch explicitly. Provider limits still apply.
+- Settings also controls company and contact lookups, drafts, retries, job
+  sources, writing checks, uploads and list sizes. A zero work budget skips
+  that step. Zero retries keeps the first attempt. Zero list or CSV limits
+  show all results. High volumes may cost more in provider credits.
+- Existing MAX_SENDS_PER_RUN and MAX_CONTACTS_PER_COMPANY values in .env
+  supply initial defaults. Saved limits take precedence without a restart.
 - Each address is checked again before sending. An unavailable check leaves
   the draft approved. If a send is interrupted, check Gmail Sent and resolve
   it in the **sending** or **uncertain** tab before considering a retry.

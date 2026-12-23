@@ -83,9 +83,10 @@ def dashboard(request: Request):
         "bad_address": counts.get("undeliverable", 0) + counts.get("bounced", 0),
         "sent_today": store.sent_today_count(),
         "daily_cap": settings.get("daily_send_cap", 15),
-        "runs": store.recent_runs(5),
+        "limits": settings,
+        "runs": store.recent_runs(settings["recent_runs_limit"] or None),
         "run_state": dict(_run_state),
-        "manual_jobs": store.manual_jobs(),
+        "manual_jobs": store.manual_jobs(settings["newsletter_limit"] or None),
         "gmail_configured": bool(gmail_client.method()),
         "gmail_check": gmail_client.recent_check(),
         "profile_set": profiles.has_profile(settings),
@@ -102,15 +103,18 @@ def check_gmail():
 @app.get("/drafts", response_class=HTMLResponse)
 def drafts_page(request: Request, status_filter: str = "pending_review",
                 track: str = "all", approved: int | None = None, skipped: int = 0):
+    settings = store.get_settings()
+    counts = store.count_drafts_by_status()
+    plan = sender.batch_plan(settings, counts.get("approved", 0))
     rows = store.draft_queue(
         status=None if status_filter == "all" else status_filter,
         track=None if track == "all" else track,
-        limit=500)  # high enough that "Approve all" covers the whole tab
+        limit=settings["drafts_limit"] or None)
     return templates.TemplateResponse(request, "drafts.html", {
         "drafts": rows,
         "status_filter": status_filter,
         "track": track,
-        "counts": store.count_drafts_by_status(),
+        "counts": counts, "plan": plan, "limits": settings, "sending": _send_state["running"],
         "track_counts": store.count_drafts_by_track(),
         "track_labels": profiles.TRACK_LABELS,
         "attachment_label": profiles.attachment_label(),
@@ -120,14 +124,15 @@ def drafts_page(request: Request, status_filter: str = "pending_review",
 
 @app.get("/companies", response_class=HTMLResponse)
 def companies_page(request: Request, track: str = "all"):
-    companies = store.list_companies(300)
+    limit = store.get_settings()["companies_limit"]
+    companies = store.list_companies(None)
     tracks_map = store.company_tracks([c["id"] for c in companies])
     for c in companies:
         c["tracks"] = tracks_map.get(c["id"], [])
     if track != "all":
         companies = [c for c in companies if track in c["tracks"]]
     return templates.TemplateResponse(request, "companies.html", {
-        "companies": companies,
+        "companies": companies[:limit or None], "total": len(companies),
         "track": track,
         "track_labels": profiles.TRACK_LABELS,
     })
@@ -147,7 +152,10 @@ templates.env.globals["owner_profile"] = lambda: (config.PROFILE_DIR / "profile.
 
 
 def _settings_page(request, status_code=200, **extra):
-    ctx = {"s": store.get_settings(), "saved": False,
+    settings = store.get_settings()
+    counts = store.count_drafts_by_status()
+    ctx = {"s": settings, "saved": False, "sent_today": store.sent_today_count(),
+           "plan": sender.batch_plan(settings, counts.get("approved", 0)),
            "attachment_label": profiles.attachment_label(), **extra}
     return templates.TemplateResponse(request, "settings.html", ctx, status_code=status_code)
 
@@ -158,26 +166,31 @@ def settings_page(request: Request, saved: int = 0):
 
 
 @app.post("/settings")
-def save_settings(request: Request,
-                  sender_name: str = Form(""),
-                  sender_headline: str = Form(""),
-                  resume_summary: str = Form(""),
-                  tone_instructions: str = Form(""),
-                  daily_send_cap: int = Form(15), cv_token: str = Form("")):
-    patch = {
-        "sender_name": sender_name.strip(),
-        "sender_headline": sender_headline.strip(),
-        "resume_summary": resume_summary.strip(),
-        "tone_instructions": tone_instructions.strip(),
-        "daily_send_cap": max(0, min(200, daily_send_cap)),
-    }
+async def save_settings(request: Request):
+    async with request.form() as form:
+        if any(not isinstance(value, str) for value in form.values()):
+            raise HTTPException(400, "Use the CV upload form for files.")
+        return await run_in_threadpool(_save_settings, request, form)
+
+
+def _save_settings(request, form):
+    # Profile and limit forms submit independently. Absence never means zero.
+    profile_fields = ("sender_name", "sender_headline", "resume_summary", "tone_instructions")
+    patch = {k: form[k].strip() for k in profile_fields if k in form}
+    token = form.get("cv_token", "")
+    if token:
+        patch["cv_file"] = token
+    limits = {key: form[key].strip() for key in config.limit_defaults() if key in form}
     try:
-        if cv_token:
-            patch["cv_file"] = cv_token
+        for key, value in limits.items():
+            if not value.isascii() or not value.isdecimal():
+                raise ValueError(f"{key.replace('_', ' ').capitalize()} must be a whole number of 0 or more.")
+            patch[key] = int(value)
         store.save_settings(patch)
     except (OSError, ValueError) as exc:
-        return _settings_page(request, status_code=400, cv_error=str(exc), s=patch)
-    return RedirectResponse("/settings?saved=1", status_code=303)
+        return _settings_page(request, status_code=400, cv_error=str(exc), cv_token=token,
+                              s={**store.get_settings(), **patch, **limits})
+    return RedirectResponse("/settings?saved=1" + ("" if limits else "#profile"), status_code=303)
 
 
 @app.post("/settings/upload-cv")
@@ -185,8 +198,15 @@ def upload_cv(request: Request, cv_file: UploadFile = File(...)):
     # FastAPI executes synchronous routes in its thread pool, including the
     # PDF/DOCX parser and blocking model call. Never read an unbounded file.
     try:
-        raw = cv_file.file.read(cv_parser.MAX_UPLOAD_BYTES + 1)
-        profile = cv_parser.profile_from_upload(raw, cv_file.filename)
+        mb = store.get_settings()["max_cv_mb"]
+        if not mb:
+            raise ValueError("CV uploads are paused. Set a positive upload size in Settings.")
+        size = mb * 1024 * 1024
+        if cv_file.size is not None and cv_file.size > size:
+            raise ValueError(f"File is too large. Your upload limit is {mb} MB.")
+        read_limit = cv_file.size if cv_file.size is not None else size
+        raw = cv_file.file.read(read_limit + 1)
+        profile = cv_parser.profile_from_upload(raw, cv_file.filename, max_bytes=size)
         token = profiles.stage_cv(raw, cv_file.filename)
     except Exception as exc:
         return _settings_page(request, status_code=400, cv_error=str(exc))
@@ -194,7 +214,7 @@ def upload_cv(request: Request, cv_file: UploadFile = File(...)):
                "sender_headline": profile.headline, "resume_summary": profile.resume_summary}
     return _settings_page(
         request, s=preview, cv_token=token,
-        cv_notice=f"Extracted from {cv_file.filename}. Review the fields and click Save "
+        cv_notice=f"Extracted from {cv_file.filename}. Review the fields and click Save profile "
                   "within 24 hours to keep this CV. Your current attachment is unchanged.")
 
 
@@ -323,9 +343,13 @@ def resolve_send(draft_id: int, result: str = Form(...)):
     return RedirectResponse(f"/drafts?status_filter={status}", status_code=303)
 
 
-def _background_send(state):
+def _background_send(state, limit):
+    def progress(total, sent, failed):
+        state["progress"] = {"total": total, "sent": sent, "failed": failed}
+
     try:
-        summary = sender.send_approved_batch(log=lambda m: state["log"].append(str(m)))
+        summary = sender.send_approved_batch(
+            limit=limit, log=lambda m: state["log"].append(str(m)), progress=progress)
         state["summary"] = summary
         state["log"].append(summary.get("detail", ""))
     except Exception as exc:
@@ -335,17 +359,15 @@ def _background_send(state):
 
 
 @app.post("/send-approved")
-def send_approved(request: Request):
-    """Kicks off the paced batch send in the background and returns
-    immediately -- with 20-45s between emails a batch takes minutes, and the
-    per-draft statuses update live in the review queue as they go out."""
+def send_approved(limit: int | None = Form(None, ge=0)):
+    """The count confirmed in the UI is an additional upper bound."""
     state = _send_state
     with _run_lock:
         start = not state["running"]
         if start:
-            state.update(running=True, log=[], summary=None)
+            state.update(running=True, log=[], summary=None, progress=None)
     if start:
-        threading.Thread(target=_background_send, args=(state,),
+        threading.Thread(target=_background_send, args=(state, limit),
                          daemon=True).start()
     return RedirectResponse("/drafts?status_filter=approved&sending=1", status_code=303)
 
@@ -356,6 +378,8 @@ def send_status(request: Request):
     return JSONResponse({
         "running": state["running"],
         "log": state["log"][-30:],
+        "counts": store.count_drafts_by_status(),
+        "progress": state.get("progress"),
         "summary": state["summary"],
     })
 
@@ -376,14 +400,15 @@ def _background_run(company_limit: int, do_enrich: bool, do_draft: bool):
 
 @app.post("/run")
 def trigger_run(request: Request,
-                company_limit: int = Form(25),
+                company_limit: int | None = Form(None, ge=0),
                 do_enrich: str = Form(""),
                 do_draft: str = Form("")):
     # Unchecked checkboxes are simply absent from the form, so the defaults
     # must be "off" -- a default of "on" made the boxes impossible to untick.
     # Claim the running flag under the lock before starting the thread, so a
     # double-click can't launch two concurrent pipeline runs.
-    company_limit = max(1, min(200, company_limit))
+    if company_limit is None:
+        company_limit = store.get_settings()["company_limit"]
     with _run_lock:
         if _run_state["running"]:
             return RedirectResponse("/?busy=1", status_code=303)

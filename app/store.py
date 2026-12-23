@@ -13,7 +13,7 @@ _PUBLIC = [
     "approve_drafts", "claim_draft_for_send", "draft_queue",
     "all_companies", "all_contacts", "all_jobs", "all_drafts",
     "all_job_descriptions", "count_drafts_by_status", "count_drafts_by_track",
-    "company_tracks", "sent_today_count",
+    "company_tracks", "sent_today_count", "used_today_count",
     "start_run", "finish_run", "recent_runs",
     "get_settings", "save_settings", "review_version", "approve_reviewed",
     "delivery_lock", "delivery_allowed", "resolve_delivery", "DailyCapReached", "manual_jobs",

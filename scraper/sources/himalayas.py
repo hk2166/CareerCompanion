@@ -18,9 +18,9 @@ def _strip_html(raw):
     return re.sub(r"\s+", " ", text).strip()
 
 
-def fetch_jobs():
+def fetch_jobs(*, limit=LIMIT):
     try:
-        resp = safe_get(API_URL, params={"limit": LIMIT})
+        resp = safe_get(API_URL, params={"limit": limit})
         if resp.status_code != 200:
             return []
         jobs = resp.json().get("jobs") or []
@@ -28,7 +28,7 @@ def fetch_jobs():
         return []
 
     out = []
-    for j in jobs:
+    for j in jobs[:limit]:
         if not isinstance(j, dict):
             continue
         try:

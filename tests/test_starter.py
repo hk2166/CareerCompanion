@@ -42,7 +42,7 @@ def test_pipeline_seeds_before_fetch(monkeypatch):
     monkeypatch.setattr(starter, "seed_ats_companies_if_empty",
                         lambda log=None: order.append("seed") or 0)
     monkeypatch.setattr(pipeline, "fetch_all",
-                        lambda ats, log=None: order.append("fetch") or [])
+                        lambda ats, log=None, **kwargs: order.append("fetch") or [])
     pipeline.run_pipeline(do_enrich=False, do_draft=False, log=lambda m: None)
     assert order == ["seed", "fetch"]
 
@@ -54,7 +54,7 @@ def test_pipeline_survives_seed_failure(monkeypatch):
     def boom(log=None):
         raise RuntimeError("disk full")
     monkeypatch.setattr(starter, "seed_ats_companies_if_empty", boom)
-    monkeypatch.setattr(pipeline, "fetch_all", lambda ats, log=None: [])
+    monkeypatch.setattr(pipeline, "fetch_all", lambda ats, log=None, **kwargs: [])
     pipeline.run_pipeline(do_enrich=False, do_draft=False, log=logs.append)
     assert any("disk full" in m for m in logs)
     assert any("Total postings fetched" in m for m in logs)
