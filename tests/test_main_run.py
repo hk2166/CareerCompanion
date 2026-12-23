@@ -3,8 +3,6 @@ a run is starting must not launch another."""
 
 import threading
 
-import httpx
-
 from fastapi.testclient import TestClient
 
 from app import main, store
@@ -56,10 +54,10 @@ def test_second_click_is_busy(monkeypatch):
     assert r.headers["location"] == "/?busy=1"
 
 
-def test_unreachable_database_explains_itself(monkeypatch):
+def test_damaged_local_store_explains_itself(monkeypatch):
     def down():
-        raise httpx.ConnectError("nodename nor servname provided")
-    monkeypatch.setattr(store, "count_drafts_by_status", down)
-    r = TestClient(main.app).get("/", headers={"Accept": "text/html"})
-    assert r.status_code == 503
-    assert "reach Supabase" in r.text
+        raise RuntimeError("settings.json is not valid JSON")
+    monkeypatch.setattr(store, "get_settings", down)
+    response = TestClient(main.app).get("/", headers={"accept": "text/html"})
+    assert response.status_code == 503
+    assert "settings.json is not valid JSON" in response.text

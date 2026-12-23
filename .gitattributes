@@ -2,8 +2,11 @@
 /clientscout/** export-ignore
 /docs/superpowers/** export-ignore
 /.vscode/** export-ignore
-/render.yaml export-ignore
 /profile export-ignore
 /clientscout export-ignore
 /docs/superpowers export-ignore
 /.vscode export-ignore
+/data export-ignore
+/.env export-ignore
+/.setup-backup export-ignore
+/HANDOFF.md export-ignore

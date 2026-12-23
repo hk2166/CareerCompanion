@@ -72,7 +72,7 @@ def main(argv=None):
         return
 
     print("\n" + "=" * 68)
-    print("Add these to your .env (and to Render's Environment tab):\n")
+    print("Add these to your local .env file.\n")
     print(f"GOOGLE_CLIENT_ID={client_id}")
     print(f"GOOGLE_CLIENT_SECRET={client_secret}")
     print(f"GOOGLE_REFRESH_TOKEN={creds.refresh_token}")

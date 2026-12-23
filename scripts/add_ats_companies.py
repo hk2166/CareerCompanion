@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Add ATS company boards to Supabase, verifying each is live before inserting.
+"""Add ATS company boards to local storage, verifying each is live before inserting.
 
 Use this to grow the list of Greenhouse / Lever / Ashby / Workable /
 SmartRecruiters / Breezy boards the pipeline polls per company. It replaces the
@@ -16,7 +16,7 @@ The slug is the company id in a board URL, e.g.
     boards.greenhouse.io/SLUG   jobs.lever.co/SLUG   jobs.ashbyhq.com/SLUG
 
 Lines starting with # are ignored. Safe to re-run -- rows upsert on
-(platform, slug). Requires SUPABASE_URL + SUPABASE_SECRET_KEY in the env.
+(platform, slug).
 """
 
 import concurrent.futures
@@ -108,7 +108,7 @@ def main():
     store.upsert_ats_companies(verified)
     total = len(store.get_ats_companies())
     print(f"\nAdded/updated {len(verified)} verified boards. "
-          f"Supabase now tracks {total} ATS boards.")
+          f"Local storage now tracks {total} ATS boards.")
 
 
 if __name__ == "__main__":

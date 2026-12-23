@@ -24,7 +24,7 @@ Then upload your CV in **Settings**; the dashboard links to it.
 
 `setup.sh` is safe to run again at any time. Finished steps are skipped, and a
 real value already in `.env` is never overwritten (edit `.env` to change one;
-setup only clears a placeholder, a lone Supabase value or leftover OAuth
+setup only clears a placeholder or leftover OAuth
 values, and only on purpose).
 Keys and passwords are typed hidden and never printed back. If you stop
 halfway, or press Ctrl-C, run it again to pick up where you left off.
@@ -83,25 +83,13 @@ A key you already export in your shell (in `~/.zshrc` or `~/.bashrc`, say)
 counts: setup says it found it there and doesn't ask. A key exported in the
 shell also wins over the same key in `.env` when the app starts.
 
-### Step 4: storage (local files, or Supabase)
+### Step 4 · Local storage
 
-*"Use Supabase? [y/N]"*. Press Enter for the default.
-
-- **No (default):** everything (jobs, contacts, drafts, sent history) is kept
-  in plain JSON files under `data/db/`. Nothing else to set up.
-- **Yes:** a free hosted Postgres database instead. Create a project at
-  [supabase.com/dashboard/projects](https://supabase.com/dashboard/projects),
-  then click **Connect** in it. Its `.env` block has the two values the app
-  needs, `SUPABASE_URL` and `SUPABASE_SECRET_KEY` (`sb_secret_...`): enter
-  them when setup asks, or paste the whole block ("Copy all") into `.env`.
-  The publishable key and JWKS URL in that block are ignored. The secret key
-  bypasses row-level security, so it stays on your machine.
-
-  Setup then opens your project's SQL editor and (on a Mac) puts
-  `supabase_schema.sql` on the clipboard: paste it, click **Run**, and wait for
-  "Success". Safe to re-run on an existing database.
-
-Switching later doesn't move data between the two: each starts empty.
+Setup confirms the local store automatically. The app reads jobs, contacts,
+drafts and send history from DATA_DIR/db (normally data/db). Existing hosted
+database and login variables are ignored. No cloud history is imported. If you
+previously sent from another installation, check Gmail Sent before approving.
+Back up data/ and profile/ together.
 
 ### Step 5: contacts (enrich.so, and optionally Prospeo)
 
@@ -173,14 +161,22 @@ Running it again while the app is up just opens the browser.
    Settings"*. Upload your CV (PDF, DOCX or TXT); the AI fills in the form from
    it. Check what it extracted, then click **Save**. Drafts are written only
    from what's here, so add anything the CV leaves out. The daily send cap is
-   set here too.
+   set here too. A value of 0 pauses new sends. Settings must be saved
+   within 24 hours of extraction. A saved or seeded Resume PDF takes priority
+   over an uploaded CV. Use **Download for review** to check the attachment.
 2. **Dashboard.** Set "New companies to enrich" to `5` for a first test, then
    **Run now** and watch the live log.
 3. **Review queue.** Read every draft, edit anything that's off, **Approve**
    the good ones and **Reject** the rest.
 4. **Send.** Approved drafts can be sent one at a time or with **Send all
    approved**, which is capped by your daily limit and spaced 20-45 seconds
-   apart.
+   apart. Each send reserves a daily slot until it succeeds or fails.
+   The daily count resets at midnight UTC.
+
+If a send was interrupted, inspect **sending** and **uncertain** in the
+review queue. Check the address and subject in Gmail Sent. Confirming a sent
+message records it locally. Confirming absence requires a fresh review before
+another attempt. Resolve only after the original send has stopped.
 
 Start small: send two or three approved drafts one at a time, and check them
 in your Gmail **Sent** folder, before you use **Send all approved**.
@@ -215,7 +211,6 @@ Fill in `.env` (every secret starts empty; the comments show the format):
 | Variable | Needed? | See |
 |---|---|---|
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY` | at least one | step 3 |
-| `SUPABASE_URL` + `SUPABASE_SECRET_KEY` | both or neither | step 4 |
 | `ENRICH_API_KEY` | to send anything | step 5 |
 | `PROSPEO_API_KEY` | optional | step 5 |
 | `SENDER_EMAIL` + `GMAIL_APP_PASSWORD` | to send (app password route) | step 6 |
@@ -230,7 +225,7 @@ For the Google Cloud route, after downloading the client JSON:
 `scripts/gcp_setup.sh` does the same from Google Cloud Shell, if you'd rather
 not install anything locally; it prints the three values for you to paste.
 
-Then `./start.sh`, or `.venv/bin/uvicorn app.main:app --reload --port 8000`.
+Then run `./start.sh`. Keep the dashboard bound to the loopback interface.
 
 ---
 
@@ -242,7 +237,6 @@ Then `./start.sh`, or `.venv/bin/uvicorn app.main:app --reload --port 8000`.
 | "No Python 3.11 or 3.12 found" | Install one (step 1), then run `./setup.sh` again. |
 | "Gmail rejected the App Password" | Check 2-Step Verification is on, create a new app password at [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords), and run `./setup.sh` again. If Google won't let you create one, your Workspace admin has turned them off: use option 2 (Google Cloud) in step 6. |
 | "Gmail's daily sending limit reached" | Gmail caps how much one account sends per day. The batch stops and the rest stay approved; send them tomorrow. Lower the daily send cap in Settings so you stay under it. |
-| "SUPABASE_URL is set but SUPABASE_SECRET_KEY is empty" (or the other way round) | Storage needs both Supabase values or neither. Fill in the missing one, or run `./setup.sh` and answer N at step 4, which clears the lone value. If it's exported in your shell, remove it from your shell profile. |
 | Dashboard says "Start here: upload your CV in Settings" | No profile yet. Settings -> upload your CV -> check the fields -> **Save**. Nothing is drafted until then. |
 | "Configuration missing" page | It names what's missing. Run `./setup.sh`, or set it in `.env`, then restart `./start.sh`. |
 | A key in `.env` seems to be ignored | The same variable is exported in your shell, and that wins. Setup points this out; remove it from your shell profile or make them match. |
@@ -250,59 +244,16 @@ Then `./start.sh`, or `.venv/bin/uvicorn app.main:app --reload --port 8000`.
 | `access_denied` during Google sign-in | Your address isn't a test user and the app isn't published (step 6, option 2, Audience). |
 | Google sending worked, now `invalid_grant` | The app was left in Testing, where sign-ins expire after 7 days. **Publish app** on the Audience page, then run `./setup.sh` again. |
 | No refresh token returned | Google issues one only on first consent. Remove the app at [myaccount.google.com/permissions](https://myaccount.google.com/permissions) and try again. |
-| 0 jobs fetched, or very few | Add company boards with `scripts/add_ats_companies.py` (see First run). With Supabase, check the key is a secret key (`sb_secret_...`) or the legacy `service_role` one, not the publishable key. |
+| 0 jobs fetched, or very few | Add company boards with `scripts/add_ats_companies.py` (see First run). |
 | Jobs fetched but 0 matched | The filter is deliberately strict (early-career engineering). Tune `scraper/keywords.py`, then run `.venv/bin/python -m pytest -q`. |
 | Contacts are all `careers@` | Normal for small companies with no named person found. Still worth sending, lower priority. |
 
 ---
 
-## Put it on the web (Render, with logins and invites)
-
-Setting `APP_SECRET_KEY` turns the app into a hosted, multi-user copy:
-every page needs a login, you (the admin) invite people from **/admin**,
-and each person has their own CV, resume, drafts, Gmail app password and
-daily send cap. Jobs, companies and contacts are shared, so contact lookups
-are paid for once. Anyone can start a pipeline run (one at a time for
-everyone); people other than the admin get `MAX_RUNS_PER_USER_PER_DAY` runs
-(default 3) of at most `USER_MAX_COMPANIES_PER_RUN` companies (default 25).
-A run drafts emails only for the person who started it.
-
-1. Push this repo to GitHub (it must be private: `profile/` holds your resume).
-2. In Render: **New → Blueprint**, pick the repo. `render.yaml` sets up a
-   starter web service with a 1 GB disk at `/var/data` (CVs, resumes and
-   data live there and survive redeploys) and generates `APP_SECRET_KEY`.
-3. Fill in the values it asks for: `ADMIN_EMAIL`, `ADMIN_PASSWORD` (10+
-   characters), and the AI and contact keys from your `.env`. Your own
-   `SENDER_EMAIL` / `GMAIL_APP_PASSWORD` are optional: you can add an app
-   password in Settings after logging in, like everyone else. Leave the
-   Supabase values empty to keep data on the disk, or set both to use
-   Supabase (then re-run `supabase_schema.sql` first: it adds the account
-   tables and is safe to re-run).
-4. Open the site, log in as the admin, then **Admin → Create invite link**
-   and send the link to the person yourself. On it they pick a password and
-   enter a Gmail app password, which the app checks with Gmail before
-   creating the account.
-
-On first start, your `profile/` folder is copied to the disk, and everything
-made before accounts existed (drafts, settings) stays yours as user 1.
-
-Accounts notes:
-- Gmail app passwords are stored encrypted with a key derived from
-  `APP_SECRET_KEY`; nobody can read them back from the app. **Changing
-  `APP_SECRET_KEY` logs everyone out and makes the saved app passwords
-  unreadable** (each person re-enters theirs in Settings).
-- An app password gives full access to that Gmail account, and the invite
-  page says so. Only invite people who trust whoever runs the server.
-- Forgotten password: **Admin → Reset link** for that person. Turning an
-  account off logs it out at once.
-- Keep `--workers 1`: the live run log and the one-run-at-a-time lock are
-  in memory.
-
 ## Security notes
 
 - `.env`, `client_secret*.json` and `data/` are gitignored and never go into a
-  shared zip. `setup.sh` creates `.env` readable only by you.
-- The Supabase secret key (or legacy `service_role` key) bypasses row-level security: backend only.
+  code-only zip. `setup.sh` creates `.env` readable only by you.
 - An app password or Google refresh token can send mail as you until you
   revoke it at [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords)
   or [myaccount.google.com/permissions](https://myaccount.google.com/permissions).

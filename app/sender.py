@@ -22,7 +22,7 @@ import time
 from datetime import datetime, timezone
 
 from app import (config, drafter, guard, store, gmail_client, mailcheck,
-                 profiles, resume, tenant)
+                 profiles, resume)
 
 # Randomized delay between batch sends (seconds). Bursts hurt deliverability.
 SEND_GAP_RANGE = (20, 45)
@@ -33,17 +33,9 @@ NO_RESUME_DETAIL = ("no resume to attach: upload your CV in Settings "
 DAILY_LIMIT_DETAIL = ("Gmail's daily sending limit reached -- the rest stay "
                       "approved; try again tomorrow")
 
-# One batch at a time per user -- two overlapping batches could each read
-# sent_today_count before the other's sends land and overshoot the cap.
-# Different users send from different Gmail accounts, so they don't wait
-# for each other.
-_batch_locks = {}
-_locks_guard = threading.Lock()
-
-
-def _batch_lock():
-    with _locks_guard:
-        return _batch_locks.setdefault(tenant.user_id(), threading.Lock())
+# The batch lock avoids duplicate workers. The store enforces the cap across
+# individual sends, batches and processes, including unconfirmed deliveries.
+_batch_lock = threading.Lock()
 
 
 def _now():
@@ -66,8 +58,8 @@ def attachment_stem(data=None):
 def _resume_attachment(draft):
     """(pdf_bytes, display_name) for the resume matching this draft's job
     track, rendered fresh from the Resume page (or its seed until something
-    is saved there). The phone number is always left off: it must never be
-    sent. The recipient sees a clean 'Your_Name_Resume.pdf' -- never a
+    is saved there). Only generated PDFs omit the phone field.
+    The recipient sees a clean 'Your_Name_Resume.pdf' -- never a
     track-named file, which would reveal the resume is one of several
     targeted variants."""
     track = (_job(draft) or {}).get("role_category") or "dev"
@@ -77,7 +69,10 @@ def _resume_attachment(draft):
         cv = profiles.uploaded_cv()
         if not cv:
             return None
-        return cv.read_bytes(), f"{attachment_stem()}_Resume{cv.suffix}"
+        raw = cv.read_bytes()
+        if not raw:
+            return None
+        return raw, f"{attachment_stem()}_Resume{cv.suffix}"
     display = f"{attachment_stem(data)}_Resume.pdf"
     return resume.render_track_pdf(track, {**data, "phone": ""}), display
 
@@ -97,7 +92,7 @@ def send_single(draft_id):
     Send button can't be used to blow past the limit the batch send respects.
     Returns (ok, detail)."""
     settings = store.get_settings()
-    daily_cap = int(settings.get("daily_send_cap") or 25)
+    daily_cap = int(settings.get("daily_send_cap", 15))
     already_sent = store.sent_today_count()
     if already_sent >= daily_cap:
         return False, (f"daily cap reached ({already_sent}/{daily_cap} sent today). "
@@ -106,10 +101,14 @@ def send_single(draft_id):
 
 
 def send_draft(draft_id):
-    """Sends one approved draft. Returns (ok, detail).
+    """Serialize just this draft until the delivery result is persisted."""
+    with store.delivery_lock(draft_id) as acquired:
+        if not acquired:
+            return False, "This draft is already being sent."
+        return _send_locked(draft_id)
 
-    Claims the draft atomically (approved -> sending) before doing any work, so
-    two concurrent send requests can't email the same person twice."""
+
+def _send_locked(draft_id):
     draft = store.get_draft(draft_id)
     if not draft:
         return False, "draft not found"
@@ -127,11 +126,17 @@ def send_draft(draft_id):
         }, ["approved"])
         return False, "blocked before send: " + "; ".join(problems)
 
-    claimed = store.claim_draft_for_send(draft_id)
+    try:
+        claimed = store.claim_draft_for_send(draft_id)
+    except store.DailyCapReached as exc:
+        return False, str(exc)
     if not claimed:
         current = store.get_draft(draft_id)
         return False, (f"draft is '{(current or {}).get('status', '?')}', "
                        f"not available to send (already claimed or sent)")
+    if any(draft.get(k) != claimed.get(k) for k in ("subject", "body", "contact_id", "job_id")):
+        store.update_draft(draft_id, {"status": "pending_review", "error": "Draft changed. Review again."})
+        return False, "Draft changed. Review again."
     draft = claimed
 
     try:
@@ -139,7 +144,7 @@ def send_draft(draft_id):
         attachment = _resume_attachment(draft)
     except Exception as e:
         # Nothing was emailed -- release the claim so the draft isn't stuck
-        # in 'sending' forever (nothing ever moves it out of that state).
+        # in the sending state.
         store.update_draft(draft_id, {"status": "approved"})
         return False, f"couldn't prepare send: {e}"
     if attachment is None:
@@ -153,17 +158,23 @@ def send_draft(draft_id):
     # Re-checked at send time, not just when the contact was found: mailboxes
     # close, and older contacts were never checked. A bounce costs reputation.
     email = contact["email"].strip()
-    chk = mailcheck.check(email)
-    if chk["result"] == "unknown":
+    try:
+        chk = mailcheck.check(email)
+        reason = mailcheck.problem(chk, guessed=contact.get("email_source") == "guessed")
+    except Exception:
         store.update_draft(draft_id, {"status": "approved"})
-        return False, (f"couldn't check {email} right now ({chk['message']}); "
+        return False, "Address validation failed. Left approved to try again."
+    if chk["result"] not in ("valid", "invalid", "risky"):
+        store.update_draft(draft_id, {"status": "approved"})
+        return False, (f"couldn't check {email} right now ({chk.get('message', 'unknown')}); "
                        f"left approved to try again")
-    reason = mailcheck.problem(chk, guessed=contact.get("email_source") == "guessed")
     if reason:
         store.update_draft(draft_id, {"status": "undeliverable",
                                       "error": f"[not sent] {email}: {reason}"[:500]})
         return False, f"not sent, {reason}"
 
+    if not store.delivery_allowed(draft_id):
+        return False, "Daily cap reached or the draft is no longer available."
     try:
         message_id = gmail_client.send_email(
             to=contact["email"],
@@ -174,9 +185,14 @@ def send_draft(draft_id):
     except gmail_client.DailyLimitReached:
         store.update_draft(draft_id, {"status": "approved"})
         return False, DAILY_LIMIT_DETAIL
-    except Exception as e:
+    except gmail_client.DeliveryRejected as e:
         store.update_draft(draft_id, {"status": "failed", "error": str(e)[:500]})
         return False, str(e)
+    except Exception:
+        # The transport may have accepted the message before disconnecting.
+        detail = "Delivery uncertain. Check Gmail Sent before resolving this draft."
+        store.update_draft(draft_id, {"status": "uncertain", "error": detail})
+        return False, detail
 
     store.update_draft(draft_id, {
         "status": "sent",
@@ -195,13 +211,13 @@ def send_approved_batch(limit=None, log=None):
 
     Slow by design; call it from a background thread (app/main.py does)."""
     _log = log or (lambda m: None)
-    lock = _batch_lock()
+    lock = _batch_lock
     if not lock.acquire(blocking=False):
         return {"sent": 0, "failed": 0, "skipped_cap": False,
                 "detail": "a batch send is already running"}
     try:
         settings = store.get_settings()
-        daily_cap = int(settings.get("daily_send_cap") or 25)
+        daily_cap = int(settings.get("daily_send_cap", 15))
         already_sent = store.sent_today_count()
         remaining_today = max(0, daily_cap - already_sent)
 
@@ -217,6 +233,7 @@ def send_approved_batch(limit=None, log=None):
         sent = failed = 0
         limit_hit = no_resume = False
         errors = []
+        stopped = ""
         for n, row in enumerate(approved[:ceiling]):
             if n:  # pause between sends, not before the first
                 time.sleep(random.uniform(*SEND_GAP_RANGE))
@@ -224,6 +241,10 @@ def send_approved_batch(limit=None, log=None):
             if ok:
                 sent += 1
                 _log(f"  sent -> {row.get('contact_email')}")
+            elif detail.startswith(("Daily cap reached", "Delivery uncertain")):
+                stopped = detail
+                _log(detail)
+                break
             elif detail == DAILY_LIMIT_DETAIL:
                 _log(f"  ! {detail}")
                 limit_hit = True
@@ -237,10 +258,11 @@ def send_approved_batch(limit=None, log=None):
                 errors.append(f"{row.get('contact_email')}: {detail}")
                 _log(f"  ! failed -> {row.get('contact_email')}: {detail}")
 
-        return {"sent": sent, "failed": failed, "skipped_cap": False,
+        return {"sent": sent, "failed": failed, "skipped_cap": stopped.startswith("Daily cap"),
                 "errors": errors[:10],
                 "detail": f"{sent} sent, {failed} failed "
                           f"({already_sent + sent}/{daily_cap} today)"
+                          + (f". {stopped}" if stopped else "")
                           + (f". {DAILY_LIMIT_DETAIL}" if limit_hit else "")
                           + (f". Stopped: {NO_RESUME_DETAIL}" if no_resume else "")}
     finally:

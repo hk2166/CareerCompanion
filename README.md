@@ -7,8 +7,8 @@ hiring company, tags every job with the **resume track that fits it** and has
 an AI (Claude, OpenAI or DeepSeek, whichever keys you have) draft a
 personalized application email from your CV, then sends from your Gmail
 **after you approve each one** in a dashboard. Everything runs on your own
-machine; sent history is kept (in local files, or Supabase if you prefer) so
-nobody gets contacted twice.
+machine. The local database is the only source of send history. If you used
+a different database before, check Gmail Sent for previous outreach.
 
 ```
 fetch jobs → tag role track → find contacts → AI drafts from your CV → YOU APPROVE → Gmail sends
@@ -19,16 +19,22 @@ profile comes from the CV you upload in Settings. Location scope is controlled
 by the `LOCATION_MODE` env var (`all` by default — tag but never drop).
 
 **Full setup guide: [SETUP.md](SETUP.md)** — what each setup step asks for
-and where to get it, the manual fallback, and troubleshooting. To host it for
-several people (logins, an admin page, invite links), see
-[Put it on the web](SETUP.md#put-it-on-the-web-render-with-logins-and-invites).
+and where to get it, manual setup, and troubleshooting.
+
+This is a single-user localhost app. There are no hosted accounts, invites,
+remote database connections or automatic imports. Keep the dashboard on
+127.0.0.1. Opening the dashboard uses local files. **Check Gmail connection**
+tests your credentials without sending a message. Job boards, configured AI
+models, contact providers and Gmail use the network when you run those
+features. CV extraction sends extracted text to the selected AI
+provider. Drafting sends profile material and job details.
 
 ## Quick start
 
 macOS or Linux. From this folder:
 
 ```bash
-./setup.sh     # once: Python, packages, AI keys, storage, contacts, Gmail
+./setup.sh     # once: Python, packages, AI keys, local storage, contacts, Gmail
 ./start.sh     # every time: starts the app and opens your browser
 ```
 
@@ -52,22 +58,19 @@ left, and the real PDF, in a clean one-page resume template,
 re-renders on the right as you type. One master list of experience, projects,
 certifications and skills feeds all five track variants. Tick an item to put
 it on a track, use the arrows to reorder, and write `**bold**` for bold text.
-Once saved (locally, to `profile/resume_saved.json` -- the resume never
-touches Supabase), the edited resume is what gets attached
-to outreach emails, and it's also ground truth for the drafter. Until the first
-save, the CV you uploaded in Settings is attached. **Undo last save** restores
-the previous version.
+The editor saves locally in `profile/resume_saved.json`.
+**Undo last save** restores the previous saved version. A saved or seed
+résumé takes priority over the uploaded CV. Generated email PDFs omit the
+phone field. Uploaded documents are attached unchanged, so check the exact
+file using **Download for review** on a draft.
 
 ## Stack
 
-FastAPI (API + server-rendered dashboard, one service) · local JSON files
-under `data/db/`, or Supabase (Postgres) when both Supabase variables are set ·
-**Claude, OpenAI and DeepSeek for drafting and CV parsing**, tried in
-`LLM_ORDER` with failover (`app/llm.py`) ·
-`profile/candidate_memory.md` as extra drafting ground truth, with a GitHub-synced
-projects block (`scripts/refresh_memory.py`) · enrich.so + Prospeo for contact
-discovery · Gmail (App Password over SMTP, or the Gmail API with Google Cloud
-OAuth) for sending.
+FastAPI, Jinja templates, local JSON/JSONL under `data/db/`, and ReportLab.
+Claude, OpenAI and DeepSeek are tried according to `LLM_ORDER`. Candidate
+memory in `profile/candidate_memory.md` is optional. Contact discovery uses
+enrich.so and optionally Prospeo. Gmail uses an app password via SMTP or
+the Gmail API via OAuth.
 
 ## Sources
 
@@ -77,52 +80,41 @@ RemoteOK, WeWorkRemotely, HN "who is hiring", Remotive, Jobicy, **The Muse**
 (pre-filtered Entry Level / Internship), **Arbeitnow**, **Himalayas**, and
 optional newsletter RSS feeds.
 
-## Safety
+## Reviewing and sending
 
-Nothing sends without a human clicking Approve. Every AI draft passes a
-**guard layer** (`app/guard.py`): any number not present in the resume profile
-or job posting, claimed years of experience, placeholder text, invented
-recipient names, and AI-cliché phrasing are caught, retried once with
-feedback, and flagged in red for the reviewer if they persist. A grounding
-check also catches templated emails: a draft must pick up something specific
-from *this* posting (a tool it names, what the team builds) that isn't
-everyday English, job-ad boilerplate, or the candidate's own material. The
-common-word list behind it is `app/common_words.txt`, regenerated from the
-scraped postings by `scripts/build_common_words.py`. Every address is
-checked with enrich.so's email validation (`app/mailcheck.py`) when a contact
-is found and again right before Gmail, so mail to a mailbox that doesn't
-exist is never sent: guessed `careers@` inboxes are swapped for one that
-works (`jobs@`, `hiring@`, ...), and drafts with no working address land in
-the **undeliverable** tab. `scripts/check_emails.py` sweeps contacts stored
-before the check existed and marks past sends to dead mailboxes **bounced**.
-Two independent
-caps (`daily_send_cap` in the dashboard, `MAX_SENDS_PER_RUN` in env) limit
-volume, and batch sends are paced 20–45s apart to protect your Gmail
-reputation. Scraped job text is passed to the AI as untrusted data.
+- New listings are stored in batches. Drafts use the newest dated posting
+  for the company. Ties and undated postings use discovery time. Newsletter
+  announcements without a company go to the dashboard for manual review.
+- The model drafts a message and the guard checks numbers, names, links,
+  formatting and relevance. A flagged draft gets one retry and any remaining
+  issues are shown to the reviewer. Check all facts yourself.
+- Approve edited or flagged drafts individually. Bulk approval checks for
+  changes to the stored draft and recipient. Approval and sending are separate.
+- Set the daily cap to zero to pause new sends. Single sends and batches
+  share one limit, which resets at midnight UTC. Batches also respect
+  `MAX_SENDS_PER_RUN` and wait 20–45 seconds between attempts.
+- Each address is checked again before sending. An unavailable check leaves
+  the draft approved. If a send is interrupted, check Gmail Sent and resolve
+  it in the **sending** or **uncertain** tab before considering a retry.
 
-## Sharing a copy
+## Local data and packaging
 
-**With your API keys built in** (the recipient brings only Gmail and a CV):
+Back up `data/` and `profile/` together. Legacy database settings are ignored.
+Your local send history cannot detect outreach sent from other copies.
+
+From a Git checkout, create a code-only ZIP with the working versions of
+tracked source files. Check the archive before sharing it.
 
 ```bash
-.venv/bin/python scripts/build_share_zip.py   # writes ../CareerCompanion-share.zip
+.venv/bin/python scripts/build_share_zip.py
 ```
 
-Its `.env` carries only your AI keys (Anthropic/OpenAI/DeepSeek) and contact
-keys (Enrich, Prospeo); Gmail, Supabase and Google OAuth ship empty, so the
-recipient's data stays in local files on their machine. They unzip, run
-`./setup.sh`, enter their Gmail address + App Password, and upload their CV on
-the dashboard's first screen. Their usage bills to your keys and they can read
-them in `.env`; rotate a key to cut a copy off.
+The default ZIP excludes credentials, personal profiles, outreach data and
+freelance leads. The recipient runs `./setup.sh` with their own credentials.
+The optional `--include-shared-keys` flag deliberately includes readable AI
+and contact-provider keys. Their use is billed to you. Keep that ZIP private.
 
-**Code only** (they bring every key themselves): commit first: uncommitted changes aren't included in the zip. Then, from the
-repo root:
+## Tests
 
-```bash
-git archive --format=zip --prefix=CareerCompanion/ -o ../CareerCompanion.zip HEAD
-```
-
-The zip carries the code only. `profile/` (your resumes, saved resume and
-memory), `clientscout/`, `data/`, `.env` and any PDFs stay out; `.gitattributes`
-marks what is export-ignored, and `tests/test_zip_contents.py` checks that no
-personal detail of yours is left in a shipped file.
+Run `.venv/bin/python -m pytest -q`. Tests use temporary storage, synthetic
+profiles and simulated service calls. ShellCheck runs when installed.

@@ -1,6 +1,8 @@
 """A recipient's copy has no profile.json: it runs from Settings and an
 uploaded CV."""
 
+import re
+
 import pytest
 
 from app import (config, drafter, gmail_client, memory, pipeline, profiles,
@@ -10,7 +12,6 @@ from app import (config, drafter, gmail_client, memory, pipeline, profiles,
 @pytest.fixture
 def fresh(monkeypatch, tmp_path):
     d = tmp_path / "profile"
-    d.mkdir()
     monkeypatch.setattr(config, "PROFILE_DIR", d)
     monkeypatch.setattr(resume, "SEED_FILE", d / "resume.json")
     monkeypatch.setattr(resume, "SAVED_FILE", d / "resume_saved.json")
@@ -19,9 +20,13 @@ def fresh(monkeypatch, tmp_path):
     return d
 
 
+def _save_cv(raw, filename):
+    store.save_settings({"cv_file": profiles.stage_cv(raw, filename)})
+
+
 def test_attachment_uses_uploaded_docx_with_unicode_name(fresh, monkeypatch):
-    monkeypatch.setattr(store, "get_settings", lambda: {"sender_name": "Zoë Ångström"})
-    profiles.save_uploaded_cv(b"DOCXBYTES", "Résumé final.DOCX")
+    store.save_settings({"sender_name": "Zoë Ångström"})
+    _save_cv(b"DOCXBYTES", "Résumé final.DOCX")
     data, name = sender._resume_attachment({"job_id": None})
     assert data == b"DOCXBYTES" and name == "Zoë_Ångström_Resume.docx"
 
@@ -91,15 +96,15 @@ def test_pipeline_skips_drafting_without_profile(fresh, monkeypatch):
 
 
 def test_upload_replaces_previous_cv(fresh):
-    profiles.save_uploaded_cv(b"a", "cv.pdf")
-    profiles.save_uploaded_cv(b"b", "notes.txt")
-    assert sorted(p.name for p in fresh.glob("cv.*")) == ["cv.txt"]
-    assert profiles.uploaded_cv().name == "cv.txt"
+    _save_cv(b"a", "cv.pdf")
+    _save_cv(b"b", "notes.txt")
+    assert profiles.uploaded_cv().suffix == ".txt"
+    assert profiles.uploaded_cv().read_bytes() == b"b"
 
 
 def test_attachment_label(fresh):
     assert "nothing yet" in profiles.attachment_label()
-    profiles.save_uploaded_cv(b"a", "x.pdf")
+    _save_cv(b"a", "x.pdf")
     assert profiles.attachment_label() == "your uploaded CV (cv.pdf)"
 
 
@@ -112,8 +117,12 @@ def test_upload_route_keeps_cv_in_tmp(fresh, monkeypatch):
     monkeypatch.setattr(cv_parser, "profile_from_upload", lambda raw, fn: P())
     r = TestClient(main.app).post("/settings/upload-cv",
                                   files={"cv_file": ("My CV.docx", b"xyz")})
-    assert r.status_code == 200 and "kept and attached" in r.text
-    assert (fresh / "cv.docx").read_bytes() == b"xyz"
+    assert r.status_code == 200 and "attachment is unchanged" in r.text
+    assert profiles.uploaded_cv() is None
+    token = re.search(r'name="cv_token" value="([^"]+)"', r.text)[1]
+    saved = TestClient(main.app).post("/settings", data={"cv_token": token})
+    assert saved.status_code == 200
+    assert profiles.uploaded_cv().read_bytes() == b"xyz"
 
 
 def _save_resume(fresh):
@@ -161,3 +170,58 @@ def test_resume_page_says_template_is_not_saved(fresh):
     from fastapi.testclient import TestClient
     from app import main
     assert "Empty template, not saved yet" in TestClient(main.app).get("/resume").text
+
+
+@pytest.mark.parametrize("filename,raw", [
+    ("empty.txt", b""), ("large.txt", b"a" * (8 * 1024 * 1024 + 1)),
+    ("broken.docx", b"broken"), ("wrong.doc", b"old"),
+    ("valid.txt", b"a sufficiently long piece of example CV text"),
+])
+def test_failed_upload_preserves_active_cv(fresh, monkeypatch, filename, raw):
+    from fastapi.testclient import TestClient
+    from app import cv_parser, main
+
+    def unavailable(_):
+        raise RuntimeError("model unavailable")
+    monkeypatch.setattr(cv_parser, "parse_profile_from_text", unavailable)
+    _save_cv(b"prior CV", "resume.txt")
+    r = TestClient(main.app).post("/settings/upload-cv", files={"cv_file": (filename, raw)})
+    assert r.status_code == 400
+    assert sender._resume_attachment({})[0] == b"prior CV"
+
+
+def test_staged_upload_and_failed_save_leave_old_file(fresh, monkeypatch):
+    from app import store_local
+    _save_cv(b"prior CV", "resume.txt")
+    token = profiles.stage_cv(b"replacement CV", "new.pdf")
+    assert profiles.uploaded_cv().read_bytes() == b"prior CV"
+
+    def disk_full(*args):
+        raise OSError("disk full")
+    monkeypatch.setattr(store_local, "_atomic_write", disk_full)
+    with pytest.raises(OSError):
+        store.save_settings({"cv_file": token})
+    assert profiles.uploaded_cv().read_bytes() == b"prior CV"
+
+
+def test_editor_saves_without_profile_folder_and_unicode_download(fresh):
+    from fastapi.testclient import TestClient
+    from app import main
+    assert not fresh.exists()
+    c = TestClient(main.app)
+    data, _ = resume.load()
+    data["name"] = "李小明"
+    assert c.post("/resume/save", json=data).status_code == 200
+    assert (fresh / "resume_saved.json").exists()
+    result = c.get("/resume/dev.pdf")
+    assert result.status_code == 200
+    assert "filename*=UTF-8''%E6%9D%8E" in result.headers["content-disposition"]
+
+
+def test_legacy_cv_is_attached_until_save(fresh):
+    fresh.mkdir()
+    (fresh / "cv.pdf").write_bytes(b"old")
+    new = profiles.stage_cv(b"new", "other.txt")
+    assert sender._resume_attachment({})[0] == b"old"
+    store.save_settings({"cv_file": new})
+    assert sender._resume_attachment({})[0] == b"new"

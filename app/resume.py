@@ -19,11 +19,11 @@ import copy
 import json
 import os
 import re
+import tempfile
+import threading
 
-from app import config, profiles, tenant
+from app import config, profiles
 
-# The owner's files. Everyone else's are the same names in their own profile
-# folder: see _path().
 SEED_FILE = config.PROFILE_DIR / "resume.json"
 SAVED_FILE = config.PROFILE_DIR / "resume_saved.json"
 PREVIOUS_FILE = config.PROFILE_DIR / "resume_saved.prev.json"
@@ -33,14 +33,6 @@ SECTION_KEYS = ["education", "experience", "projects", "certifications",
                 "skills", "activities"]
 
 
-def _path(owner_file):
-    """owner_file for the owner, the same file name in the current user's
-    profile folder for anyone else."""
-    if tenant.is_owner():
-        return owner_file
-    return tenant.profile_dir() / owner_file.name
-
-
 def _read(path):
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
 
@@ -48,40 +40,58 @@ def _read(path):
 def _write(path, data):
     """Write to a temp file, then rename over the target, so a crash mid-save
     can never leave a half-written resume behind."""
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n",
-                   encoding="utf-8")
-    os.replace(tmp, path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+            f.write("\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
 
 
 def load_seed():
-    return json.loads(_path(SEED_FILE).read_text(encoding="utf-8"))
+    return json.loads(SEED_FILE.read_text(encoding="utf-8"))
 
 
 def load():
     """(data, source) where source is 'saved', 'seed' or 'template'."""
-    saved = _read(_path(SAVED_FILE))
+    saved = _read(SAVED_FILE)
     if saved:
         return saved, "saved"
-    if _path(SEED_FILE).exists():
+    if SEED_FILE.exists():
         return load_seed(), "seed"
     return json.loads(TEMPLATE_FILE.read_text(encoding="utf-8")), "template"
 
 
 def load_previous():
     """The version before the last save, or None if there isn't one."""
-    return _read(_path(PREVIOUS_FILE))
+    return _read(PREVIOUS_FILE)
+
+
+_save_lock = threading.RLock()
 
 
 def save(data):
     clean = normalize(data)
-    prev = _read(_path(SAVED_FILE))
-    if prev is None:
-        _path(PREVIOUS_FILE).unlink(missing_ok=True)
-    else:
-        _write(_path(PREVIOUS_FILE), prev)
-    _write(_path(SAVED_FILE), clean)
+    with _save_lock:
+        prev = _read(SAVED_FILE)
+        if prev is None:
+            PREVIOUS_FILE.unlink(missing_ok=True)
+        else:
+            _write(PREVIOUS_FILE, prev)
+        _write(SAVED_FILE, clean)
     return clean
+
+
+def undo():
+    with _save_lock:
+        previous = load_previous()
+        return save(previous) if previous else None
 
 
 def _slug(text):

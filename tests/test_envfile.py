@@ -113,10 +113,9 @@ def test_cli_rejects_multiline_stdin(tmp_path):
 
 
 # .env.example is copied to .env on the first save. A placeholder there would
-# read as "already set" (setup would skip the question), and a placeholder
-# Supabase pair would switch storage to a project that doesn't exist.
+# read as "already set" (setup would skip the question).
 SECRET_KEYS = [
-    "SUPABASE_URL", "SUPABASE_SECRET_KEY", "ANTHROPIC_API_KEY",
+    "ANTHROPIC_API_KEY",
     "OPENAI_API_KEY", "DEEPSEEK_API_KEY", "ENRICH_API_KEY", "PROSPEO_API_KEY",
     "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REFRESH_TOKEN",
     "SENDER_EMAIL", "GMAIL_APP_PASSWORD",
@@ -127,6 +126,7 @@ DEFAULT_KEYS = ["ANTHROPIC_MODEL", "OPENAI_MODEL", "DEEPSEEK_MODEL",
 
 def test_env_example_ships_empty_secrets():
     values = config.parse_env_text((ROOT / ".env.example").read_text())
+    assert not {"SUPABASE_URL", "SUPABASE_SECRET_KEY", "APP_SECRET_KEY"} & values.keys()
     for key in SECRET_KEYS:
         assert key in values, key
         assert values[key] == "", f"{key} must be empty in .env.example"

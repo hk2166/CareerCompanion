@@ -1,111 +1,63 @@
+"""Legacy configuration cannot activate remote storage or hosted routes."""
+
 import os
 import subprocess
 import sys
 
 import pytest
-from postgrest.exceptions import APIError
+from fastapi.testclient import TestClient
 
-from app import config, store
-
-
-def test_both_set_is_supabase(monkeypatch):
-    monkeypatch.setattr(config, "SUPABASE_URL", "https://x.supabase.co")
-    monkeypatch.setattr(config, "SUPABASE_SECRET_KEY", "k")
-    assert config.storage_backend() == "supabase"
-    assert store.backend_label() == "Supabase"
-
-
-def test_neither_set_is_local():
-    assert config.storage_backend() == "local"
-
-
-def test_only_url_raises(monkeypatch):
-    monkeypatch.setattr(config, "SUPABASE_URL", "https://x.supabase.co")
-    with pytest.raises(RuntimeError, match="SUPABASE_SECRET_KEY is empty"):
-        config.storage_backend()
-    assert store.backend_label() == "misconfigured (see error)"
-
-
-def test_only_key_raises(monkeypatch):
-    monkeypatch.setattr(config, "SUPABASE_SECRET_KEY", "k")
-    with pytest.raises(RuntimeError, match="SUPABASE_URL is empty"):
-        config.storage_backend()
-
-
-def _config_in_subprocess(tmp_path, **env_vars):
-    """Imports app.config fresh with only these Supabase values in the
-    environment (and an empty .env), and returns its Supabase settings."""
-    env = {k: v for k, v in os.environ.items() if not k.startswith(
-        ("SUPABASE_", "NEXT_PUBLIC_SUPABASE_"))}
-    env.update(env_vars, CAREER_ENV_FILE=str(tmp_path / ".env"))
-    out = subprocess.run(
-        [sys.executable, "-c",
-         "from app import config; print(config.SUPABASE_URL); "
-         "print(bool(config.SUPABASE_SECRET_KEY))"],
-        cwd=config.ROOT, env=env, capture_output=True, text=True, check=True)
-    return out.stdout.split()
-
-
-def test_reads_supabase_copy_all_block(tmp_path):
-    # Supabase's "Copy all" .env block: only URL + secret key are used.
-    (tmp_path / ".env").write_text(
-        "SUPABASE_URL=https://abc.supabase.co\n"
-        "SUPABASE_PUBLISHABLE_KEY=sb_publishable_x\n"
-        "SUPABASE_SECRET_KEY=sb_secret_y\n"
-        "SUPABASE_JWKS_URL=https://abc.supabase.co/auth/v1/.well-known/jwks.json\n")
-    env = {k: v for k, v in os.environ.items() if not k.startswith(
-        ("SUPABASE_", "NEXT_PUBLIC_SUPABASE_"))}
-    env["CAREER_ENV_FILE"] = str(tmp_path / ".env")
-    out = subprocess.run(
-        [sys.executable, "-c",
-         "from app import config; print(config.SUPABASE_URL); "
-         "print(config.SUPABASE_SECRET_KEY == 'sb_secret_y'); "
-         "print(config.storage_backend())"],
-        cwd=config.ROOT, env=env, capture_output=True, text=True, check=True)
-    assert out.stdout.split() == ["https://abc.supabase.co", "True", "supabase"]
-
-
-def test_old_service_key_name_still_read(tmp_path):
-    # Deployments that still set SUPABASE_SERVICE_KEY keep working.
-    assert _config_in_subprocess(
-        tmp_path, SUPABASE_URL="https://abc.supabase.co",
-        SUPABASE_SERVICE_KEY="legacy") == ["https://abc.supabase.co", "True"]
-
-
-@pytest.mark.parametrize("code, message, heading", [
-    # A new project before supabase_schema.sql has run.
-    ("PGRST205", "Could not find the table 'public.drafts' in the schema cache",
-     "Create the tables"),
-    # Newer projects don't grant the API roles access to tables made in SQL.
-    ("42501", "permission denied for table drafts",
-     "Give the app access to its tables"),
-])
-def test_database_setup_page_says_what_to_run(monkeypatch, code, message, heading):
-    from fastapi.testclient import TestClient
-    from app import main
-
-    monkeypatch.setattr(config, "SUPABASE_URL", "https://abcref.supabase.co")
-
-    def fails(*a, **k):
-        raise APIError({"message": message, "code": code, "hint": None,
-                        "details": None})
-    monkeypatch.setattr(store, "get_settings", fails)
-    r = TestClient(main.app).get("/settings", headers={"accept": "text/html"})
-    assert r.status_code == 503
-    assert heading in r.text
-    assert "supabase_schema.sql" in r.text
-    assert "https://supabase.com/dashboard/project/abcref/sql/new" in r.text
-
-
-def test_schema_grants_the_secret_key_role_access():
-    sql = (config.ROOT / "supabase_schema.sql").read_text().lower()
-    assert "grant usage on schema public to service_role;" in sql
-    assert ("grant select, insert, update, delete on all tables in schema public "
-            "to service_role;") in sql
-    assert "grant usage, select on all sequences in schema public to service_role;" in sql
+from app import config, main, store
 
 
 def test_local_facade_roundtrip():
     assert store.upsert_company("Acme")["id"] == 1
-    assert store.get_company(1)["name"] == "Acme"
+    assert store.get_company_by_name("Acme")["name"] == "Acme"
     assert store.backend_label() == "local files (data/db)"
+
+
+@pytest.mark.parametrize("legacy", [
+    {"SUPABASE_URL": "https://example.invalid"},
+    {"SUPABASE_SECRET_KEY": "unused"},
+    {"NEXT_PUBLIC_SUPABASE_URL": "https://example.invalid", "SUPABASE_SERVICE_KEY": "unused"},
+    {"SUPABASE_URL": "https://example.invalid", "SUPABASE_SECRET_KEY": "unused",
+     "APP_SECRET_KEY": "disabled"},
+])
+def test_legacy_environment_uses_local_store(tmp_path, legacy):
+    env = dict(os.environ, CAREER_DATA_DIR=str(tmp_path), **legacy)
+    subprocess.run([sys.executable, "-c",
+        "from app import config, store; import sys; "
+        "assert config.storage_backend() == 'local'; "
+        "assert 'supabase' not in sys.modules; store.upsert_company('Example')"],
+        cwd=config.ROOT, env=env, check=True)
+    assert (tmp_path / "db" / "companies.json").is_file()
+
+
+@pytest.mark.parametrize("url", ["/login", "/logout", "/admin", "/invite/example",
+                                 "/settings/gmail", "/settings/password"])
+def test_hosted_routes_are_gone(url):
+    client = TestClient(main.app)
+    assert client.get(url).status_code == 404
+    assert client.post(url).status_code == 404
+
+
+@pytest.mark.parametrize("host", ["localhost", "127.0.0.1", "[::1]"])
+def test_loopback_only(host):
+    c = TestClient(main.app, base_url=f"http://{host}:8000", client=("127.0.0.1", 123))
+    assert c.get("/health").status_code == 200
+    assert c.post("/settings", headers={"origin": f"http://{host}:8000"}).status_code == 200
+    assert c.post("/settings", headers={"origin": "https://example.org"}).status_code == 403
+    assert c.post("/settings", headers={"sec-fetch-site": "cross-site"}).status_code == 403
+    assert c.get("/", headers={"host": "example.org"}).status_code == 403
+
+
+def test_remote_peer_refused_even_with_local_hostname():
+    client = TestClient(main.app, base_url="http://localhost", client=("192.0.2.1", 1000))
+    assert client.get("/health").status_code == 403
+
+
+def test_legacy_hidden_rows_remain_private():
+    draft = store.insert_draft({"user_id": 2, "subject": "legacy"})
+    assert store.get_draft(draft["id"]) is None
+    assert store.approve_drafts([draft["id"]]) == 0
+    assert store.all_drafts() == []

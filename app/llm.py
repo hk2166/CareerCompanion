@@ -32,7 +32,7 @@ import threading
 
 from pydantic import ValidationError
 
-from app import config
+from app import config, usage
 
 log = logging.getLogger(__name__)
 
@@ -169,6 +169,7 @@ def _anthropic_structured(system, messages, schema, max_tokens):
         # retry-after; the last key keeps the SDK's default retries.
         client = _client(keys[i], 2 if last else 0)
         try:
+            usage.record("ai_calls")
             response = client.messages.parse(
                 model=config.ANTHROPIC_MODEL,
                 max_tokens=max(max_tokens, CLAUDE_MIN_MAX_TOKENS),
@@ -226,6 +227,7 @@ def _openai_compatible_structured(provider, system, messages, schema, max_tokens
         limits = {"max_tokens": max_tokens, "temperature": temperature}
     try:
         client = openai.OpenAI(**kwargs)
+        usage.record("ai_calls")
         response = client.chat.completions.create(
             model=_model_of(provider),
             messages=[{"role": "system", "content": system}] + messages,

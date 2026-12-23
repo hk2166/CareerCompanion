@@ -20,7 +20,7 @@ import time
 
 import requests
 
-from app import config
+from app import config, usage
 
 VALIDATE_URL = "https://dev.enrich.so/api/v3/email-validation"
 _ATTEMPTS = 3
@@ -40,6 +40,7 @@ def check(email):
         if attempt:
             time.sleep(2 * attempt)
         try:
+            usage.record("address_requests")
             resp = requests.post(VALIDATE_URL, json={"email": email}, timeout=60,
                                  headers={"x-api-key": config.ENRICH_API_KEY,
                                           "Content-Type": "application/json",
@@ -49,16 +50,19 @@ def check(email):
             continue
         if resp.status_code == 200:
             try:
-                data = resp.json().get("data") or {}
+                payload = resp.json()
+                data = payload.get("data") if isinstance(payload, dict) else None
+                if not isinstance(data, dict):
+                    data = {}
             except ValueError:
                 data = {}
             if data.get("result") in ("valid", "invalid", "risky"):
                 return {"result": data["result"],
-                        "message": data.get("message") or data["result"],
+                        "message": str(data.get("message") or data["result"]),
                         "catch_all": bool(data.get("isCatchAll"))}
-            why = f"unexpected enrich.so response: {resp.text[:200]}"
+            why = "unexpected address validation response"
             continue
-        why = f"enrich.so error {resp.status_code}: {resp.text[:200]}"
+        why = f"address validation error {resp.status_code}"
         # Bad key / out of credits / bad request won't fix themselves.
         if resp.status_code != 429 and resp.status_code < 500:
             break

@@ -166,6 +166,7 @@ def _approved_draft(monkeypatch, verdict, source="guessed"):
     monkeypatch.setattr(store, "claim_draft_for_send",
                         lambda _id: {**draft, "status": "sending"})
     monkeypatch.setattr(store, "update_draft", lambda _id, patch: updates.append(patch))
+    monkeypatch.setattr(store, "delivery_allowed", lambda _: True)
     monkeypatch.setattr(store, "set_company_state", lambda *a, **k: None)
     monkeypatch.setattr(sender, "outgoing_problems", lambda d: [])
     monkeypatch.setattr(sender, "_resume_attachment", lambda d: (b"%PDF", "Resume.pdf"))
@@ -201,3 +202,9 @@ def test_unconfirmed_guess_is_not_sent(monkeypatch):
     updates, sent = _approved_draft(monkeypatch, chk("risky", "Could not verify mailbox"))
     ok, _ = sender.send_draft(7)
     assert not ok and not sent and updates[-1]["status"] == "undeliverable"
+
+
+@pytest.mark.parametrize("payload", [[], None, {"data": ["bad"]}, {"data": None}])
+def test_unexpected_validation_shape_is_unknown(monkeypatch, payload):
+    _fake_post(monkeypatch, [(200, payload)])
+    assert mailcheck.check("person@example.test")["result"] == "unknown"

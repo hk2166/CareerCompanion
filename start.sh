@@ -39,12 +39,9 @@ if command -v curl >/dev/null 2>&1 \
     exit 0
 fi
 
-# ── Keep dependencies current (fast no-op when nothing changed) ────────────
-.venv/bin/python -m pip install --quiet --disable-pip-version-check -r requirements.txt
-
 # ── Launch ─────────────────────────────────────────────────────────────────
 echo "Starting CareerCompanion on ${URL} ..."
 echo "(If no browser opens, go to ${URL} yourself. Ctrl-C stops the app.)"
 ( sleep 1.5 && open_browser "${URL}" >/dev/null 2>&1 || true ) &
 
-exec .venv/bin/uvicorn app.main:app --reload --host 127.0.0.1 --port "${PORT}"
+exec .venv/bin/uvicorn app.main:app --no-proxy-headers --host 127.0.0.1 --port "${PORT}"

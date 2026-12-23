@@ -7,18 +7,23 @@ dashboard. Sending lives in app/sender.py.
 
 import traceback
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextvars import copy_context
 
-from app import config, store, enrich, drafter, profiles, starter
+from app import config, store, enrich, drafter, profiles, starter, usage
 from scraper.fetch import fetch_all, filter_postings
 
 
 def run_pipeline(*, do_enrich=True, do_draft=True, company_limit=25, log=None):
     """One full pass. Returns a summary dict.
 
-    company_limit caps how many brand-new companies get enriched in a single
-    run -- enrichment is the only step that spends API credits, so this is
-    the throttle that keeps a run from burning your quota in one go.
+    company_limit bounds contact discovery. Drafting and address checks also
+    make provider requests.
     """
+    with usage.RunUsage() as counts:
+        return _run(do_enrich, do_draft, company_limit, log, counts)
+
+
+def _run(do_enrich, do_draft, company_limit, log, counts):
     lines = []
 
     def _log(msg):
@@ -57,37 +62,30 @@ def run_pipeline(*, do_enrich=True, do_draft=True, company_limit=25, log=None):
 
         # ── 2. Store new jobs + companies ────────────────────────────────
         if matched:
-            uids = [m["uid"] for m in matched if m["uid"]]
-            known = store.existing_job_uids(uids)
-            fresh = [m for m in matched if m["uid"] and m["uid"] not in known]
-            _log(f"New postings not seen before: {len(fresh)}")
-
-            new_company_ids = []
-            for posting in fresh:
-                name = posting["company_name"]
-                if not name:
+            known = store.existing_job_uids(m["uid"] for m in matched if m["uid"])
+            fresh = []
+            for posting in matched:
+                uid = posting["uid"]
+                if not uid or uid in known:
                     continue
-                existing = store.get_company_by_name(name)
-                company = existing or store.upsert_company(name)
-                if not existing:
-                    new_company_ids.append(company["id"])
-                store.insert_jobs([{
-                    "uid": posting["uid"],
-                    "company_id": company["id"],
-                    "source": posting["source"],
-                    "title": posting["title"],
-                    "location": posting["location"],
-                    "url": posting["url"],
-                    "posted_at": posting["posted_at"],
-                    "role_category": posting["role_category"],
-                    "seniority_signal": posting["seniority_signal"],
-                    "posting_email": posting["posting_email"],
-                    "description": posting["description"],
-                }])
-            summary["companies_new"] = len(new_company_ids)
-            _log(f"Brand-new companies: {len(new_company_ids)}")
+                if not posting["company_name"] and posting["source"] != "newsletter":
+                    continue
+                known.add(uid)
+                fresh.append(posting)
+            ids, added = store.ensure_companies(p["company_name"] for p in fresh)
+            rows = []
+            for posting in fresh:
+                row = {k: v for k, v in posting.items() if k not in ("company_name", "location_signal")}
+                row["company_id"] = ids.get(posting["company_name"])
+                rows.append(row)
+            inserted = store.insert_jobs(rows)
+            summary["companies_new"] = added
+            _log(f"New postings stored: {len(inserted)}. Brand-new companies: {added}")
+            manual = sum(r["company_id"] is None for r in inserted)
+            if manual:
+                _log(f"Newsletter leads for manual review on the dashboard: {manual}")
 
-        # ── 3. Enrich (the only credit-spending step) ────────────────────
+        # ── 3. Enrich ────────────────────
         if do_enrich:
             pending = store.companies_by_state("new", limit=company_limit)
             if pending:
@@ -117,6 +115,9 @@ def run_pipeline(*, do_enrich=True, do_draft=True, company_limit=25, log=None):
             elif profiles.has_profile(settings):
                 _log("No contacts awaiting a draft.")
 
+        summary.update(counts)
+        _log(f"AI calls: {counts['ai_calls']} including {counts['draft_retries']} draft retries. "
+             f"Address validation requests: {counts['address_requests']}.")
         store.finish_run(run["id"], status="done", log="\n".join(lines)[-8000:], **{
             k: v for k, v in summary.items() if k != "run_id"
         })
@@ -133,9 +134,10 @@ def run_pipeline(*, do_enrich=True, do_draft=True, company_limit=25, log=None):
 def _enrich_companies(companies, log):
     """Domain + contact discovery, parallelized across companies."""
     total_contacts = 0
+    jobs = store.latest_jobs(c["id"] for c in companies)
 
     def work(company):
-        job = store.latest_job_for_company(company["id"])
+        job = jobs.get(company["id"])
         posting_email = (job or {}).get("posting_email") or ""
         domain, method = enrich.find_domain(company["name"], posting_email)
         if not domain:
@@ -144,7 +146,7 @@ def _enrich_companies(companies, log):
         return company, domain, method, contacts
 
     with ThreadPoolExecutor(max_workers=8) as pool:
-        futures = {pool.submit(work, c): c for c in companies}
+        futures = {pool.submit(copy_context().run, work, c): c for c in companies}
         for i, fut in enumerate(as_completed(futures), 1):
             company = futures[fut]
             try:
@@ -163,8 +165,8 @@ def _enrich_companies(companies, log):
             store.upsert_company(company["name"], domain=domain, domain_method=method)
 
             rows = [{**c, "company_id": company["id"]} for c in contacts]
-            store.insert_contacts(rows)
-            total_contacts += len(rows)
+            inserted = store.insert_contacts(rows)
+            total_contacts += len(inserted)
             store.set_company_state(
                 company["id"], "enriched" if rows else "no_contact",
                 notes=None if rows else "no address there takes mail")
@@ -182,17 +184,18 @@ def _draft_for_contacts(contacts, settings, log):
     edge rate limiter, 10 is fine), and this is a background job either way
     so there's no latency pressure to parallelize."""
     created = 0
+    jobs = store.latest_jobs(c["company_id"] for c in contacts)
     for i, contact in enumerate(contacts, 1):
         try:
             company = store.get_company(contact["company_id"])
             if not company:
                 continue
 
-            job = store.latest_job_for_company(company["id"])
+            job = jobs.get(company["id"])
             subject, body, model, guard_note = drafter.draft_email(
                 contact=contact, company=company, job=job, settings=settings)
 
-            store.insert_draft({
+            draft = store.insert_pending_draft({
                 "contact_id": contact["id"],
                 "company_id": company["id"],
                 "job_id": (job or {}).get("id"),
@@ -204,7 +207,10 @@ def _draft_for_contacts(contacts, settings, log):
                 # the review queue shows them as a banner on the draft.
                 "error": guard_note or None,
             })
-            store.set_company_state(company["id"], "drafted")
+            if not draft:
+                continue
+            if company.get("outreach_state") != "contacted":
+                store.set_company_state(company["id"], "drafted")
             created += 1
             track = (job or {}).get("role_category") or "dev"
             flag = " (guard-flagged)" if guard_note else ""

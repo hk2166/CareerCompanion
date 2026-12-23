@@ -9,3 +9,10 @@ venv/
 .linkedin_profile/
 data/
 .setup-backup/
+/profile/
+/clientscout/leads/
+.pytest_cache/
+.jobscan_seen.json
+jobs_report.html
+jobs.csv
+*.zip

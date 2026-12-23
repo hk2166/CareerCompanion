@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from pypdf import PdfReader
 import io
 
-from app import main, resume, store, store_supabase
+from app import main, resume, store
 
 
 @pytest.fixture
@@ -97,10 +97,10 @@ def test_http_roundtrip(local_files, seed):
     assert client.get("/resume/nope.pdf").status_code == 404
 
 
-def test_resume_never_touches_supabase(local_files, monkeypatch, seed):
+def test_resume_never_touches_database(local_files, monkeypatch, seed):
     def no_db():
         raise AssertionError("resume code must not use Supabase")
-    monkeypatch.setattr(store_supabase, "db", no_db)
+    monkeypatch.setattr(store, "save_settings", no_db)
     resume.save(seed)
     assert resume.load()[1] == "saved"
     assert resume.load_previous() is None
@@ -108,7 +108,9 @@ def test_resume_never_touches_supabase(local_files, monkeypatch, seed):
 
 def test_write_failure_reaches_the_editor(monkeypatch, tmp_path, seed):
     """The editor shows the JSON `error`; a bare 500 would hide the reason."""
-    monkeypatch.setattr(resume, "SAVED_FILE", tmp_path / "missing-dir" / "saved.json")
+    blocked = tmp_path / "file"
+    blocked.write_text("existing data")
+    monkeypatch.setattr(resume, "SAVED_FILE", blocked / "saved.json")
     r = TestClient(main.app).post("/resume/save", json=seed)
     assert r.status_code == 500
     assert "couldn't write" in r.json()["error"]

@@ -95,13 +95,13 @@ def test_end_of_input_stops_instead_of_looping(bash, tmp_path):
     # A path that doesn't exist makes step 0 ask again; then input runs out.
     # It must stop with a non-zero exit, not loop or carry on.
     env = _clean_env(tmp_path)
-    result = _sourced(bash, "step_import; echo carried-on",
+    result = _sourced(bash, 'VENV_PY=/missing/python; step_import; echo carried-on',
                       input="/no/such/folder\n", env=env)
     assert result.returncode != 0
     assert "carried-on" not in result.stdout
     assert "Can't find a folder" in result.stdout
     assert "still to do" in result.stdout.lower()
-    assert "an AI key" in result.stdout
+    assert "an AI key" in result.stdout and "Python 3.11/3.12" in result.stdout
 
 
 @pytest.mark.parametrize("bash", BASHES)
@@ -114,16 +114,12 @@ def test_shell_exported_key_counts_as_set(bash, tmp_path):
 
 
 @pytest.mark.parametrize("bash", BASHES)
-def test_publishable_supabase_key_is_refused(bash, tmp_path):
-    # The publishable key can't bypass row-level security; ask again for
-    # the secret one, and never echo either key.
-    env = _clean_env(tmp_path)
-    result = _sourced(bash, 'ask_supabase_key k; echo "got:${k:0:10}"',
-                      input="sb_publishable_abc123\nsb_secret_xyz789\n", env=env)
-    assert "publishable key" in result.stdout
-    assert result.stdout.splitlines()[-1] == "got:sb_secret_"
-    out = result.stdout + result.stderr
-    assert "abc123" not in out and "xyz789" not in out
+def test_storage_needs_no_input_or_remote_access(bash, tmp_path):
+    result = _sourced(bash, "step_storage", env=_clean_env(
+        tmp_path, SUPABASE_URL="old", SUPABASE_SECRET_KEY="private"),
+        stdin=subprocess.DEVNULL)
+    assert result.returncode == 0
+    assert "data/db" in result.stdout and "private" not in result.stdout
 
 
 @pytest.mark.skipif(not shutil.which("shellcheck"), reason="shellcheck not installed")

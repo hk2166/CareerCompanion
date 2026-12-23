@@ -1,10 +1,9 @@
-"""Storage facade. Picks Supabase or local JSON files at call time (see
-config.storage_backend), so the rest of the app just calls store.<name>."""
+"""Local storage API. All reads and writes go to the same on-disk store."""
 
-from app import config, store_local, store_supabase
+from app import store_local
 
 _PUBLIC = [
-    "get_ats_companies", "has_ats_companies", "upsert_ats_companies",
+    "all_ats_companies", "get_ats_companies", "has_ats_companies", "upsert_ats_companies",
     "get_company_by_name", "get_company", "upsert_company",
     "set_company_state", "companies_by_state", "list_companies",
     "existing_job_uids", "insert_jobs", "get_job", "latest_job_for_company",
@@ -16,39 +15,17 @@ _PUBLIC = [
     "all_job_descriptions", "count_drafts_by_status", "count_drafts_by_track",
     "company_tracks", "sent_today_count",
     "start_run", "finish_run", "recent_runs",
-    "get_settings", "save_settings", "runs_started_today",
-    "create_user", "get_user", "get_user_by_email", "list_users",
-    "count_users", "update_user",
-    "create_invite", "get_invite_by_hash", "list_invites", "claim_invite",
-    "update_invite", "delete_invite",
+    "get_settings", "save_settings", "review_version", "approve_reviewed",
+    "delivery_lock", "delivery_allowed", "resolve_delivery", "DailyCapReached", "manual_jobs",
+    "insert_pending_draft", "ensure_companies", "latest_jobs",
 ]
 
 
-def _backend():
-    return store_supabase if config.storage_backend() == "supabase" else store_local
-
-
-def _delegate(name):
-    def call(*args, **kwargs):
-        return getattr(_backend(), name)(*args, **kwargs)
-    call.__name__ = name
-    call.__qualname__ = name
-    return call
-
-
 for _name in _PUBLIC:
-    globals()[_name] = _delegate(_name)
+    globals()[_name] = getattr(store_local, _name)
 
-
-def _now():
-    return _backend()._now()
+_now = store_local._now
 
 
 def backend_label():
-    """For the page footer. Never raises: the footer also renders on the
-    'Configuration missing' page, which is where a half-set config lands."""
-    try:
-        backend = config.storage_backend()
-    except RuntimeError:
-        return "misconfigured (see error)"
-    return "Supabase" if backend == "supabase" else "local files (data/db)"
+    return "local files (data/db)"

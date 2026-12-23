@@ -22,29 +22,6 @@
 </head>
 <body>
 <div class="box">
-  {% if no_tables %}
-  <h1>{{ title }}</h1>
-  <p>{{ intro }} This is a one-time step:</p>
-  <ol>
-    <li>Open your project's <a href="{{ sql_url }}" target="_blank" rel="noopener">SQL editor</a>.</li>
-    <li>Paste the whole of <code>supabase_schema.sql</code> (in the project
-      folder; on a Mac: <code>pbcopy &lt; supabase_schema.sql</code>) and click <b>Run</b>.</li>
-    <li>Reload this page. No restart needed.</li>
-  </ol>
-  <pre>{{ detail }}</pre>
-  {% elif unreachable %}
-  <h1>{{ title }}</h1>
-  <p>The app is running, but the database didn't answer:</p>
-  <pre>{{ detail }}</pre>
-  <ol>
-    <li>Open <a href="https://supabase.com/dashboard/projects">supabase.com/dashboard</a>.
-      If the project shows <b>Paused</b>, click <b>Restore</b> and wait a few minutes.</li>
-    <li>If the project is gone, create a new one, run <code>supabase_schema.sql</code>
-      in its SQL editor, and put its <code>SUPABASE_URL</code> and <code>SUPABASE_SECRET_KEY</code> in <code>.env</code>.</li>
-    <li>If it's your internet connection, reconnect.</li>
-    <li>Reload this page (restart the server if you changed <code>.env</code>)</li>
-  </ol>
-  {% else %}
   <h1>Configuration missing</h1>
   <p>The app started, but something it needs is not set yet:</p>
   <pre>{{ detail }}</pre>
@@ -53,7 +30,6 @@
       <code>.env</code> by hand</li>
     <li>Restart the server (<code>./start.sh</code>)</li>
   </ol>
-  {% endif %}
   <p style="margin-bottom:0">Full walkthrough in <code>SETUP.md</code> at the project root.</p>
 </div>
 </body>

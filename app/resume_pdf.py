@@ -3,9 +3,8 @@ original LaTeX template in profile/: Computer Modern type, bold
 uppercase section headings over a hairline rule, bold title / right-aligned
 date rows, italic locations, boxed hyperlinks.
 
-Pure Python (reportlab) on purpose -- Render has no TeX install, and the same
-bytes serve the live editor preview and the email attachment, so what you see
-in the dashboard is exactly what a recruiter receives.
+ReportLab generates local previews and downloads. The sender clears the phone
+field when rendering an email attachment.
 """
 
 import io
@@ -167,8 +166,7 @@ def _header(data, width):
 
 def _draw_logo(canvas, doc):
     """University logos, top-right of the first page as in the template."""
-    from app import tenant
-    logo = LOGO_FILE if tenant.is_owner() else tenant.profile_dir() / LOGO_FILE.name
+    logo = LOGO_FILE
     if not logo.exists():
         return
     h = LOGO_W * 68 / 364

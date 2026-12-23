@@ -2,11 +2,10 @@
 tab shows, and the store only moves drafts still awaiting review."""
 
 import re
-from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
-from app import main, store, store_supabase
+from app import main, store
 
 
 def _draft(i, track, error=None):
@@ -49,24 +48,14 @@ def test_no_button_outside_the_review_tab(monkeypatch):
 
 def test_route_approves_posted_ids_and_returns_to_the_track(monkeypatch):
     got = []
-    monkeypatch.setattr(store, "approve_drafts", lambda ids: got.append(ids) or len(ids))
+    monkeypatch.setattr(store, "approve_drafts", lambda ids, versions: got.append((ids, versions)) or len(ids))
     r = TestClient(main.app).post("/drafts/approve-all",
-                                  data={"draft_ids": ["4", "9"], "track": "dev"},
+                                  data={"draft_ids": ["4", "9"], "versions": ["v4", "v9"], "track": "dev"},
                                   follow_redirects=False)
-    assert got == [[4, 9]]
-    assert r.headers["location"] == "/drafts?status_filter=pending_review&track=dev&approved=2"
+    assert got == [([4, 9], {4: "v4", 9: "v9"})]
+    assert r.headers["location"] == "/drafts?status_filter=pending_review&track=dev&approved=2&skipped=0"
 
 
-def test_store_only_moves_drafts_awaiting_review(monkeypatch):
-    calls = []
-
-    class Q:
-        def __getattr__(self, name):
-            return lambda *a, **k: calls.append((name, a)) or self
-
-        def execute(self):
-            return SimpleNamespace(data=[{"id": 4}])
-    monkeypatch.setattr(store_supabase, "db", lambda: SimpleNamespace(table=lambda t: Q()))
-    assert store_supabase.approve_drafts([4, 9]) == 1
-    assert ("eq", ("status", "pending_review")) in calls
-    assert ("in_", ("id", [4, 9])) in calls
+def test_missing_versions_cannot_approve():
+    r = TestClient(main.app).post("/drafts/approve-all", data={"draft_ids": ["1"]})
+    assert r.status_code == 400

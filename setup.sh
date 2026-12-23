@@ -7,7 +7,7 @@
 # packages, AI keys, storage, contacts and Gmail.
 # Safe to re-run: anything already done is skipped, and a value already in
 # .env is never overwritten (edit .env to change one). Setup only clears a
-# placeholder, a lone Supabase value or leftover OAuth values, on purpose.
+# placeholder or leftover OAuth values.
 #
 # Secrets are typed hidden, saved to .env through scripts/envfile.py on
 # stdin, and never printed or passed as command-line arguments.
@@ -174,7 +174,7 @@ normalize_path() {
   done
   case "$out" in
     "~") out="$HOME" ;;
-    "~/"*) out="$HOME/${out#"~/"}" ;;
+    \~/*) out="$HOME/${out:2}" ;;
   esac
   while [ ${#out} -gt 1 ] && [ "${out%/}" != "$out" ]; do
     out="${out%/}"
@@ -186,7 +186,6 @@ normalize_path() {
 # version may still hold them, and they would read as real settings.
 is_placeholder() {
   case "$1" in
-    "https://YOUR-PROJECT.supabase.co" | your_service_role_key | \
     sk-ant-your-key | sk-your-openai-key | sk-your-deepseek-key | \
     your_enrich_so_key | your_prospeo_key | \
     xxxxx.apps.googleusercontent.com | your_client_secret | \
@@ -198,7 +197,7 @@ is_placeholder() {
 
 clear_placeholders() {
   local key value cleared=""
-  for key in SUPABASE_URL SUPABASE_SERVICE_KEY ANTHROPIC_API_KEY \
+  for key in ANTHROPIC_API_KEY \
       OPENAI_API_KEY DEEPSEEK_API_KEY ENRICH_API_KEY PROSPEO_API_KEY \
       GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET GOOGLE_REFRESH_TOKEN \
       SENDER_EMAIL GMAIL_APP_PASSWORD; do
@@ -225,7 +224,7 @@ gmail_configured() {
 missing_items() {
   if [ ! -x "$VENV_PY" ]; then
     say "  - Python 3.11/3.12 and the packages (steps 1-2)."
-    return
+    env_py >/dev/null || return 0
   fi
   have ANTHROPIC_API_KEY quiet || have OPENAI_API_KEY quiet \
     || have DEEPSEEK_API_KEY quiet \
@@ -472,110 +471,10 @@ step_ai_keys() {
 
 # ── Step 4: storage ────────────────────────────────────────────────────────
 
-local_data_in_use() {
-  [ -d "$ROOT/data/db" ] && [ -n "$(ls -A "$ROOT/data/db" 2>/dev/null)" ]
-}
-
-# ask_supabase_key VAR: asks for the project's secret key (hidden) and asks
-# again if the publishable key is pasted, which can't bypass row-level security.
-ask_supabase_key() {
-  local __sb_key
-  while :; do
-    ask_secret __sb_key "  Secret key (starts with sb_secret_; hidden):"
-    case "$__sb_key" in
-      sb_publishable_*)
-        say "  That's the publishable key. This app needs a secret key:" \
-          "Project Settings -> API Keys -> Secret keys." ;;
-      *) break ;;
-    esac
-  done
-  printf -v "$1" '%s' "$__sb_key"
-  __sb_key=""
-}
-
 step_storage() {
-  header 4 "Storage"
-  local url key ref has_url="" has_key=""
-  # config also takes the URL from NEXT_PUBLIC_SUPABASE_URL.
-  { have SUPABASE_URL || have NEXT_PUBLIC_SUPABASE_URL; } && has_url=1
-  # SUPABASE_SERVICE_KEY is the key's old name; config still reads it.
-  { have SUPABASE_SECRET_KEY || have SUPABASE_SERVICE_KEY; } && has_key=1
-  if [ -n "$has_url" ] && [ -n "$has_key" ]; then
-    say "  Supabase: already set."
-    return 0
-  fi
-  if [ -n "$has_url$has_key" ]; then
-    say "  Only one of SUPABASE_URL and SUPABASE_SECRET_KEY is set. The app"
-    say "  needs both (Supabase) or neither (local files)."
-  elif local_data_in_use; then
-    say "  Local files in data/db (already in use)."
-    say "  To move to Supabase later, paste its .env block (Connect -> Copy"
-    say "  all) into .env. Existing data isn't moved; Supabase starts empty."
-    return 0
-  else
-    say "Your data (jobs, contacts, drafts, sent history) is kept in local files"
-    say "under data/db. Supabase is an optional hosted database instead."
-  fi
-
-  if ! yes_no n "Use Supabase? [y/N]"; then
-    # Clear a lone value in .env, or the app refuses to start.
-    local k
-    for k in SUPABASE_URL NEXT_PUBLIC_SUPABASE_URL SUPABASE_SECRET_KEY \
-        SUPABASE_SERVICE_KEY; do
-      [ -z "$(env_get "$k")" ] || env_set "$k" ""
-    done
-    if [ -n "$(printenv SUPABASE_URL)$(printenv NEXT_PUBLIC_SUPABASE_URL)$(printenv SUPABASE_SECRET_KEY)$(printenv SUPABASE_SERVICE_KEY)" ]; then
-      warn "SUPABASE_URL or SUPABASE_SECRET_KEY is exported in your shell."
-      warn "Remove it from your shell profile, or the app will refuse to start."
-    fi
-    say "  Using local files (data/db)."
-    return 0
-  fi
-
-  say "  In your Supabase project, click Connect: its .env block lists"
-  say "  SUPABASE_URL and SUPABASE_SECRET_KEY. Those two are all the app needs."
-  say "  (No project yet? Create one at https://supabase.com/dashboard/projects.)"
-  while :; do
-    ask url "  Project URL (https://<ref>.supabase.co):"
-    url="${url%/}"
-    case "$url" in
-      "") break ;;
-      https://supabase.com/*|https://app.supabase.com/*)
-        say "  That's the dashboard's address. The project URL is under" \
-          "Project Settings -> Data API and looks like https://<ref>.supabase.co" ;;
-      https://*) break ;;
-      *) say "  The project URL starts with https://" ;;
-    esac
-  done
-  ask_supabase_key key
-  if [ -z "$url" ] || [ -z "$key" ]; then
-    key=""
-    say "  Both are needed, so nothing was saved. Using local files (data/db)."
-    return 0
-  fi
-  env_set SUPABASE_URL "$url"
-  env_set SUPABASE_SECRET_KEY "$key"
-  key=""
-  say "  Saved SUPABASE_URL and SUPABASE_SECRET_KEY."
-
-  say "  Now create the tables, once:"
-  case "$url" in
-    https://*.supabase.co)
-      ref="${url#https://}"
-      ref="${ref%%.*}"
-      open_url "https://supabase.com/dashboard/project/$ref/sql/new" ;;
-    *)
-      open_url "https://supabase.com/dashboard/projects"
-      say "  Open your project's SQL Editor -> New query." ;;
-  esac
-  if command -v pbcopy >/dev/null 2>&1 && pbcopy <"$ROOT/supabase_schema.sql"; then
-    say "  supabase_schema.sql is on your clipboard: paste it into the editor"
-    say "  and click Run."
-  else
-    say "  Paste the whole of supabase_schema.sql (in this folder) into the"
-    say "  editor and click Run."
-  fi
-  ask url "  Press Enter once it says Success."
+  header 4 "Local storage"
+  say "  Jobs, drafts and send history stay in data/db on this machine."
+  say "  Only local history is checked for previous outreach."
 }
 
 # ── Step 5: contacts ───────────────────────────────────────────────────────
@@ -774,11 +673,10 @@ step_gmail() {
   say "  [2] Google Cloud (advanced): your own OAuth app, for when app passwords"
   say "      are turned off (some work or school accounts)"
   ask choice "Choose 1 or 2 [1]:"
-  case "$choice" in
+  if case "$choice" in
     2) gmail_google_cloud ;;
     *) gmail_app_password ;;
-  esac
-  if [ $? -eq 0 ]; then
+  esac; then
     GMAIL_STATE=ok
   elif gmail_configured; then
     GMAIL_STATE=failed

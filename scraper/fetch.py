@@ -1,8 +1,6 @@
 """Pulls raw job postings from every source and applies the keyword filter.
 
-Differs from `personal-use/run.py` in one important way: the list of tracked
-ATS companies comes from Supabase, not a local SQLite file. Render's disk is
-ephemeral, so anything that must survive a restart lives in Postgres.
+Company boards come from the local store.
 """
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -39,7 +37,7 @@ NO_SLUG_SOURCES = [
 
 
 def fetch_all(ats_companies, log=print, max_workers=30):
-    """ats_companies: iterable of (platform, slug) tuples from Supabase.
+    """ats_companies: iterable of (platform, slug) tuples from local storage.
     Each source is isolated -- one failing source never stops the others."""
     postings = []
 
@@ -67,7 +65,7 @@ def fetch_all(ats_companies, log=print, max_workers=30):
         log(f"  ATS boards: {len(pairs)} queried"
             f"{f' ({failures} failed)' if failures else ''}")
     else:
-        log("  (no tracked ATS companies -- see scripts/migrate_ats_companies.py)")
+        log("  (no tracked ATS companies -- see scripts/add_ats_companies.py)")
 
     return postings
 

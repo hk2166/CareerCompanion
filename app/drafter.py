@@ -27,7 +27,7 @@ import json
 
 from pydantic import BaseModel, Field
 
-from app import guard, llm, memory, profiles, resume
+from app import guard, llm, memory, profiles, resume, usage
 from scraper.filter import role_category
 
 
@@ -205,6 +205,7 @@ def draft_email(*, contact, company, job, settings):
     hard, soft = guard.verify_draft(draft.subject, draft.body, **rules)
 
     if hard or soft:
+        usage.record("draft_retries")
         # One retry with the specific violations fed back.
         messages.append({"role": "assistant",
                          "content": json.dumps({"subject": draft.subject,

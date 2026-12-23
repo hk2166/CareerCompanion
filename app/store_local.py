@@ -1,5 +1,5 @@
 """File-based storage backend: the same public functions as app/store.py,
-backed by JSON files under DB_DIR instead of Supabase.
+backed by JSON files under DB_DIR.
 
 Layout: one `{"next_id": int, "rows": [...]}` file per table, `settings.json`
 for the single settings object, and an append-only `jobs.jsonl`. Every public
@@ -8,20 +8,23 @@ several processes (web server, pipeline, scripts) can share one directory."""
 
 import fcntl
 import functools
+import hashlib
 import json
 import logging
 import os
 import tempfile
 import threading
+from contextlib import contextmanager
 from datetime import datetime, timezone
 
-from app import config, tenant
+from app import config
+from scraper.sources.util import normalize_date
 
 log = logging.getLogger(__name__)
 
 DB_DIR = config.DATA_DIR / "db"
 
-# Every schema column per table (supabase_schema.sql); unsupplied -> None.
+# Keep the column names of existing local files.
 _COLUMNS = {
     "companies": ["id", "name", "domain", "domain_method", "outreach_state",
                   "notes", "first_seen", "last_updated"],
@@ -34,11 +37,6 @@ _COLUMNS = {
     "runs": ["id", "user_id", "started_at", "finished_at", "status",
              "jobs_fetched", "jobs_matched", "companies_new", "contacts_found",
              "drafts_created", "log"],
-    "users": ["id", "email", "name", "role", "password_hash", "sender_email",
-              "gmail_app_password_enc", "disabled", "created_at", "last_login_at"],
-    "invites": ["id", "token_hash", "token_enc", "email", "note", "kind",
-                "user_id", "created_by", "created_at", "expires_at", "used_at",
-                "used_by"],
     "ats_companies": ["id", "company_name", "platform", "slug", "verified_at"],
     "jobs": ["id", "uid", "company_id", "source", "title", "location", "url",
              "posted_at", "role_category", "seniority_signal", "posting_email",
@@ -158,17 +156,16 @@ def _sorted(rows, key, desc=False):
 def _owner(row):
     """The user a draft or run belongs to. Rows from before accounts existed
     have no user_id and belong to the owner."""
-    return row.get("user_id") or tenant.OWNER_ID
+    return row.get("user_id") or 1
 
 
 def _mine(rows):
-    uid = tenant.user_id()
-    return [r for r in rows if _owner(r) == uid]
+    return [r for r in rows if _owner(r) == 1]
 
 
 def _find_mine(data, row_id):
     row = _find(data, row_id)
-    return row if row and _owner(row) == tenant.user_id() else None
+    return row if row and _owner(row) == 1 else None
 
 
 # --- Jobs file (append-only jsonl) ----------------------------------------
@@ -198,6 +195,11 @@ def _read_jobs():
 
 
 # --- ATS companies ---------------------------------------------------------
+
+@_locked
+def all_ats_companies():
+    return _load("ats_companies")["rows"]
+
 
 @_locked
 def get_ats_companies():
@@ -255,6 +257,25 @@ def upsert_company(name, **fields):
                     "last_updated": now}, data)
     _save("companies", data)
     return row
+
+
+@_locked
+def ensure_companies(names):
+    """Resolve an entire fetch under one lock, saving the company table once."""
+    data = _load("companies")
+    ids = {c["name"]: c["id"] for c in data["rows"]}
+    added = 0
+    for name in names:
+        if not name or name in ids:
+            continue
+        now = _now()
+        company = _new_row("companies", {"name": name}, {
+            "outreach_state": "new", "first_seen": now, "last_updated": now}, data)
+        ids[name] = company["id"]
+        added += 1
+    if added:
+        _save("companies", data)
+    return ids, added
 
 
 @_locked
@@ -328,10 +349,38 @@ def get_job(job_id):
     return next((r for r in _read_jobs()[0] if r["id"] == job_id), None)
 
 
+def _job_rank(job):
+    # A known publication date wins over an undated listing. Ties and missing
+    # or malformed dates fall back to discovery time and then insertion ID.
+    posted = normalize_date(job.get("posted_at"))
+    try:
+        dt = datetime.fromisoformat(posted)
+        published = dt.replace(tzinfo=dt.tzinfo or timezone.utc).timestamp()
+    except (ValueError, OverflowError, OSError):
+        published = float("-inf")
+    return published, job.get("first_seen") or "", job["id"]
+
+
 @_locked
+def latest_jobs(company_ids):
+    wanted = set(company_ids)
+    latest = {}
+    for row in _read_jobs()[0]:
+        cid = row.get("company_id")
+        if cid in wanted and (cid not in latest or _job_rank(row) > _job_rank(latest[cid])):
+            latest[cid] = row
+    return latest
+
+
 def latest_job_for_company(company_id):
-    rows = [r for r in _read_jobs()[0] if r.get("company_id") == company_id]
-    return _sorted(rows, "first_seen", True)[0] if rows else None
+    return latest_jobs([company_id]).get(company_id)
+
+
+@_locked
+def manual_jobs(limit=50):
+    rows = [r for r in _read_jobs()[0] if r.get("source") == "newsletter"
+            and r.get("company_id") is None]
+    return sorted(rows, key=_job_rank, reverse=True)[:limit]
 
 
 # --- Contacts --------------------------------------------------------------
@@ -367,17 +416,31 @@ def update_contact(contact_id, patch):
     data = _load("contacts")
     row = _find(data, contact_id)
     if row:
+        if "email" in patch and patch["email"] != row.get("email"):
+            drafts = _load("drafts")
+            affected = [d for d in drafts["rows"] if d.get("contact_id") == contact_id]
+            if any(d["status"] in ("sending", "uncertain", "sent", "bounced") for d in affected):
+                raise ValueError("Keep the original address for delivered or in-flight drafts.")
+            for d in affected:
+                if d["status"] in ("approved", "pending_review"):
+                    d.update(status="pending_review", reviewed_at=None,
+                             error="Recipient changed. Review the new address before approving.")
+            # Invalidate approvals before publishing the new address.
+            _save("drafts", drafts)
         row.update(patch)
         _save("contacts", data)
 
 
 @_locked
 def delete_contact(contact_id):
-    """Drafts cascade with the contact, as in Postgres."""
+    """Cleanup must not remove delivery records that appeared during validation."""
+    drafts = _load("drafts")
+    if any(r["contact_id"] == contact_id and r["status"] in
+           ("sending", "sent", "uncertain", "bounced") for r in drafts["rows"]):
+        return False
     data = _load("contacts")
     data["rows"] = [r for r in data["rows"] if r["id"] != contact_id]
     _save("contacts", data)
-    drafts = _load("drafts")
     drafts["rows"] = [r for r in drafts["rows"]
                       if r["contact_id"] != contact_id]
     _save("drafts", drafts)
@@ -391,8 +454,7 @@ def contacts_for_company(company_id):
 
 @_locked
 def contacts_without_drafts(limit=100):
-    """Contacts with an email that the current user has no draft for yet.
-    Contacts are shared; each user drafts to them separately."""
+    """Filter against all local drafts before limiting the candidate set."""
     drafted = {d["contact_id"] for d in _mine(_load("drafts")["rows"])}
     return [c for c in _load("contacts")["rows"]
             if (c.get("email") or "").strip()
@@ -405,10 +467,18 @@ def contacts_without_drafts(limit=100):
 def insert_draft(row):
     data = _load("drafts")
     new = _new_row("drafts", row, {"status": "pending_review",
-                                   "user_id": tenant.user_id(),
+                                   "user_id": 1,
                                    "created_at": _now()}, data)
     _save("drafts", data)
     return new
+
+
+@_locked
+def insert_pending_draft(row):
+    """Recheck under lock after the model call, including concurrent CLI runs."""
+    if any(d.get("contact_id") == row["contact_id"] for d in _mine(_load("drafts")["rows"])):
+        return None
+    return insert_draft({**row, "status": "pending_review"})
 
 
 @_locked
@@ -436,32 +506,108 @@ def update_draft_if_status(draft_id, patch, statuses):
     return row
 
 
+def review_version(row):
+    """Fingerprint what the reviewer saw, including the recipient and warnings."""
+    fields = ("subject", "body", "contact_email", "company_name", "job_title",
+              "role_category", "error", "status")
+    return hashlib.sha256(json.dumps([row.get(k) for k in fields]).encode()).hexdigest()
+
+
 @_locked
-def approve_drafts(draft_ids):
+def approve_reviewed(draft_id, version, subject, body):
+    row = next((r for r in _queue_rows() if r["draft_id"] == draft_id), None)
+    if not row or review_version(row) != version:
+        return None
+    return update_draft_if_status(draft_id, {
+        "subject": subject.strip(), "body": body.strip(),
+        "reviewed_at": _now(), "status": "approved", "error": None,
+    }, ["pending_review"])
+
+
+@_locked
+def approve_drafts(draft_ids, versions=None):
     ids = set(draft_ids)
+    if versions is not None:
+        ids = {row["draft_id"] for row in _queue_rows()
+               if row["draft_id"] in ids and versions.get(row["draft_id"]) == review_version(row)}
     data = _load("drafts")
     approved = 0
     for r in _mine(data["rows"]):
-        if r["id"] in ids and r["status"] == "pending_review":
-            r["status"] = "approved"
-            r["reviewed_at"] = _now()
+        if r["id"] in ids and r["status"] == "pending_review" and not r.get("error"):
+            r.update(status="approved", reviewed_at=_now())
             approved += 1
     if approved:
         _save("drafts", data)
     return approved
 
 
+class DailyCapReached(RuntimeError):
+    """No remaining capacity, including deliveries awaiting confirmation."""
+
+
+@contextmanager
+def delivery_lock(draft_id):
+    """A process exit releases this lock even if the draft is still 'sending'.
+    Never hold the database lock over a network call."""
+    DB_DIR.mkdir(parents=True, exist_ok=True)
+    with open(DB_DIR / f".delivery-{int(draft_id)}", "a+") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+        else:
+            yield True
+
+
 @_locked
 def claim_draft_for_send(draft_id):
-    """Atomically move a draft from 'approved' to 'sending'; None if it was
-    not 'approved' (the lock makes a double-send impossible)."""
+    """Claim a draft and reserve its daily slot in one cross-process transaction."""
     data = _load("drafts")
     row = _find_mine(data, draft_id)
     if not row or row["status"] != "approved":
         return None
-    row["status"] = "sending"
+    now = _now()
+    cap = get_settings()["daily_send_cap"]
+    used = _used_slots(data, now[:10], include_pending=True)
+    if used >= cap:
+        raise DailyCapReached(f"Daily cap reached ({used}/{cap} sent or reserved today).")
+    row.update(status="sending", claimed_at=now)
     _save("drafts", data)
     return row
+
+
+@_locked
+def delivery_allowed(draft_id):
+    """Recheck the cap after the potentially slow address lookup. If the cap
+    fell during validation, do not submit a message beyond the new limit."""
+    data = _load("drafts")
+    row = _find_mine(data, draft_id)
+    if row is None or row["status"] != "sending":
+        return False
+    used = _used_slots(data, _now()[:10], include_pending=True)
+    if used > get_settings()["daily_send_cap"]:
+        row.update(status="approved", error="Daily cap changed. Left approved.")
+        _save("drafts", data)
+        return False
+    return True
+
+
+def resolve_delivery(draft_id, delivered):
+    """Only the reviewer can resolve a lost delivery acknowledgement."""
+    with delivery_lock(draft_id) as acquired:
+        if not acquired:
+            return None
+        row = get_draft(draft_id)
+        if not row:
+            return None
+        patch = ({"status": "sent", "sent_at": row.get("claimed_at") or _now(),
+                  "error": None} if delivered else {
+                      "status": "pending_review", "reviewed_at": None,
+                      "error": "Confirmed absent from Gmail Sent. Review before retrying."})
+        updated = update_draft_if_status(draft_id, patch, ["sending", "uncertain"])
+        if delivered and updated:
+            set_company_state(row["company_id"], "contacted")
+        return updated
 
 
 def _queue_rows():
@@ -513,12 +659,12 @@ def all_contacts():
 
 @_locked
 def all_jobs():
-    return sorted(_read_jobs()[0], key=lambda r: r["id"], reverse=True)
+    return sorted(_read_jobs()[0], key=_job_rank, reverse=True)
 
 
 @_locked
 def all_drafts():
-    return _load("drafts")["rows"]
+    return _mine(_load("drafts")["rows"])
 
 
 @_locked
@@ -554,12 +700,21 @@ def company_tracks(company_ids):
     return {cid: sorted(v) for cid, v in out.items()}
 
 
+def _used_slots(data, day, include_pending=False):
+    total = 0
+    for row in _mine(data["rows"]):
+        if row["status"] in ("sent", "bounced"):
+            total += (row.get("sent_at") or "")[:10] == day
+        elif include_pending and row["status"] in ("sending", "uncertain"):
+            # A running delivery can cross UTC midnight. An interrupted legacy
+            # claim without a timestamp needs manual confirmation.
+            total += row["status"] == "sending" or (row.get("claimed_at") or day)[:10] == day
+    return total
+
+
 @_locked
 def sent_today_count():
-    start = datetime.now(timezone.utc).strftime("%Y-%m-%dT00:00:00+00:00")
-    return sum(1 for r in _mine(_load("drafts")["rows"])
-               if r["status"] in ("sent", "bounced")
-               and (r.get("sent_at") or "") >= start)
+    return _used_slots(_load("drafts"), _now()[:10])
 
 
 # --- Runs ------------------------------------------------------------------
@@ -567,7 +722,7 @@ def sent_today_count():
 @_locked
 def start_run():
     data = _load("runs")
-    row = _new_row("runs", {"user_id": tenant.user_id()}, {
+    row = _new_row("runs", {"user_id": 1}, {
         "status": "running", "started_at": _now(), "jobs_fetched": 0,
         "jobs_matched": 0, "companies_new": 0, "contacts_found": 0,
         "drafts_created": 0}, data)
@@ -591,136 +746,19 @@ def recent_runs(limit=10):
     return _sorted(_mine(_load("runs")["rows"]), "started_at", True)[:limit]
 
 
-@_locked
-def runs_started_today(user_id):
-    start = datetime.now(timezone.utc).strftime("%Y-%m-%dT00:00:00+00:00")
-    return sum(1 for r in _load("runs")["rows"]
-               if _owner(r) == user_id and (r.get("started_at") or "") >= start)
-
-
 # --- Settings --------------------------------------------------------------
-
-def _settings_path():
-    """settings.json for the owner (as before accounts), settings_<id>.json
-    for everyone else."""
-    uid = tenant.user_id()
-    return DB_DIR / ("settings.json" if uid == tenant.OWNER_ID
-                     else f"settings_{int(uid)}.json")
 
 
 @_locked
 def get_settings():
-    saved = _read_json(_settings_path(), {})
+    saved = _read_json(DB_DIR / "settings.json", {})
     return {**_SETTINGS_DEFAULTS, **saved}
 
 
 @_locked
 def save_settings(patch):
     merged = {**get_settings(), **patch}
-    _atomic_write(_settings_path(), json.dumps(merged))
-
-
-# --- Users and invites -------------------------------------------------------
-
-@_locked
-def create_user(row, user_id=None):
-    """Emails are unique, compared lower-case. user_id is only given for the
-    first admin, who must be user 1 (tenant.OWNER_ID)."""
-    data = _load("users")
-    email = (row.get("email") or "").lower()
-    if any((r.get("email") or "").lower() == email for r in data["rows"]):
-        raise ValueError("An account with that email already exists.")
-    defaults = {"role": "user", "disabled": False, "created_at": _now(), "name": ""}
-    if user_id is not None:
-        if _find(data, user_id):
-            raise ValueError(f"user {user_id} already exists")
-        saved_next = data["next_id"]
-        data["next_id"] = user_id
-        new = _new_row("users", {**row, "email": email}, defaults, data)
-        data["next_id"] = max(saved_next, user_id + 1)
-    else:
-        data["next_id"] = max(data["next_id"], tenant.OWNER_ID + 1)
-        new = _new_row("users", {**row, "email": email}, defaults, data)
-    _save("users", data)
-    return new
-
-
-@_locked
-def get_user(user_id):
-    return _find(_load("users"), user_id)
-
-
-@_locked
-def get_user_by_email(email):
-    email = (email or "").lower()
-    return next((r for r in _load("users")["rows"]
-                 if (r.get("email") or "").lower() == email), None)
-
-
-@_locked
-def list_users():
-    return _sorted(_load("users")["rows"], "id")
-
-
-@_locked
-def count_users():
-    return len(_load("users")["rows"])
-
-
-@_locked
-def update_user(user_id, patch):
-    data = _load("users")
-    row = _find(data, user_id)
-    if row:
-        row.update(patch)
-        _save("users", data)
-    return row
-
-
-@_locked
-def create_invite(row):
-    data = _load("invites")
-    new = _new_row("invites", row, {"kind": "invite", "created_at": _now()}, data)
-    _save("invites", data)
-    return new
-
-
-@_locked
-def get_invite_by_hash(token_hash):
-    return next((r for r in _load("invites")["rows"]
-                 if r["token_hash"] == token_hash), None)
-
-
-@_locked
-def list_invites():
-    return _load("invites")["rows"]
-
-
-@_locked
-def claim_invite(invite_id, used_by=None):
-    """Marks the link used; None if it already was (so two tabs can't both
-    use one link)."""
-    data = _load("invites")
-    row = _find(data, invite_id)
-    if not row or row.get("used_at"):
-        return None
-    row["used_at"] = _now()
-    row["used_by"] = used_by
-    _save("invites", data)
-    return row
-
-
-@_locked
-def update_invite(invite_id, patch):
-    data = _load("invites")
-    row = _find(data, invite_id)
-    if row:
-        row.update(patch)
-        _save("invites", data)
-
-
-@_locked
-def delete_invite(invite_id):
-    data = _load("invites")
-    data["rows"] = [r for r in data["rows"] if r["id"] != invite_id]
-    _save("invites", data)
+    if "cv_file" in patch:
+        from app import profiles
+        profiles.validate_staged_cv(patch["cv_file"])
+    _atomic_write(DB_DIR / "settings.json", json.dumps(merged))

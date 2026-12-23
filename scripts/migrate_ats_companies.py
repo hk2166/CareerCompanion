@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""Pushes the local SQLite ATS company cache into Supabase.
-
-The personal-use scraper has ~7.7k verified Greenhouse/Lever/Ashby boards in
-data/jobs.db. Render's filesystem is ephemeral, so that cache has to live in
-Postgres for the deployed service to poll those boards.
+"""Import a local SQLite ATS company cache into the local board list.
 
 Run once, locally:
 
@@ -19,7 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app import store_supabase as store  # noqa: E402
+from app import store  # noqa: E402
 
 
 def main():
@@ -47,12 +43,12 @@ def main():
     if not payload:
         return
 
-    print("Uploading to Supabase in batches of 500...")
+    print("Saving local boards...")
     total = store.upsert_ats_companies(payload)
     print(f"Done. {total} rows upserted.")
 
-    remote = store.get_ats_companies()
-    print(f"Supabase now tracks {len(remote)} ATS boards.")
+    boards = store.get_ats_companies()
+    print(f"Local storage now tracks {len(boards)} ATS boards.")
 
 
 if __name__ == "__main__":

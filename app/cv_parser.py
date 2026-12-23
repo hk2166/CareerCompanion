@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from app import llm
 
 MAX_UPLOAD_BYTES = 8 * 1024 * 1024  # 8MB -- resumes are small; this is generous
-ALLOWED_EXTENSIONS = {"pdf", "docx", "doc", "txt"}
+ALLOWED_EXTENSIONS = {"pdf", "docx", "txt"}
 
 
 class ExtractedProfile(BaseModel):
@@ -79,7 +79,7 @@ def extract_text(raw_bytes, filename):
     try:
         if ext == "pdf":
             text = _extract_pdf(raw_bytes)
-        elif ext in ("docx", "doc"):
+        elif ext == "docx":
             text = _extract_docx(raw_bytes)
         else:
             text = raw_bytes.decode("utf-8", errors="ignore")

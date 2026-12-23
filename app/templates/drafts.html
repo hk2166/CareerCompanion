@@ -3,11 +3,10 @@
 {% block body %}
 
 <h1>Review Queue</h1>
-<p class="sub">The AI drafted these and the guard layer fact-checked them. A red banner on a draft means the guard found something to double-check. Edit anything you want, approve what is good, then send. Nothing leaves without your approval.</p>
+<p class="sub">The AI drafted these and the guard layer fact-checked them. A red banner on a draft means the guard found something to double-check. Approve edits individually. Bulk approval covers only unchanged drafts without warnings. Nothing leaves without your approval.</p>
 
 <div class="banner ok" id="sendbanner" style="display:none">
-  Sending approved drafts in the background, paced 20&ndash;45s apart to protect
-  your Gmail reputation. <span id="sendprogress"></span>
+  <span id="sendprogress"></span>
 </div>
 <script>
 async function pollSend() {
@@ -20,7 +19,9 @@ async function pollSend() {
       banner.style.display = '';
       const last = (s.log || []).slice(-1)[0] || '';
       document.getElementById('sendprogress').textContent =
-        s.running ? last : ('Done: ' + ((s.summary || {}).detail || ''));
+        s.running ? ('Sending approved drafts, paced 20–45 seconds apart. ' + last) : ((s.summary || {}).detail || '');
+      if (!s.running && window.wasSending && !document.querySelector('.review')) location.reload();
+      window.wasSending = s.running;
     }
     if (s.running) setTimeout(pollSend, 4000);
   } catch (e) { /* transient */ }
@@ -30,7 +31,7 @@ pollSend();
 
 <div class="row" style="margin-bottom:18px; justify-content:space-between">
   <div class="row">
-    {% for s in ['pending_review','approved','sent','undeliverable','bounced','failed','rejected','all'] %}
+    {% for s in ['pending_review','approved','sending','uncertain','sent','undeliverable','bounced','failed','rejected','all'] %}
       <a class="btn ghost {% if status_filter==s %}active{% endif %}"
          href="/drafts?status_filter={{ s }}&track={{ track }}"
          {% if status_filter==s %}style="color:var(--text);border-color:var(--accent)"{% endif %}>
@@ -65,17 +66,19 @@ pollSend();
     {% set flagged = (drafts | length) - (clean | length) %}
     {% set label = '' if track == 'all' else track_labels.get(track, track) + ' ' %}
     {% if clean %}
-    <form method="post" action="/drafts/approve-all" class="row" style="margin-left:auto"
+    <form id="bulk" method="post" action="/drafts/approve-all" class="row" style="margin-left:auto"
           onsubmit="return confirm('Approve all {{ clean|length }} {{ label }}drafts on this page?{% if flagged %} The {{ flagged }} flagged by the guard stay in review.{% endif %} Nothing sends until you click Send all approved.')">
       <input type="hidden" name="track" value="{{ track }}">
-      {% for d in clean %}<input type="hidden" name="draft_ids" value="{{ d.draft_id }}">{% endfor %}
+      {% for d in clean %}<input type="hidden" name="draft_ids" value="{{ d.draft_id }}"><input type="hidden" name="versions" value="{{ review_version(d) }}">{% endfor %}
       {% if flagged %}<span class="muted" style="font-size:13px">{{ flagged }} flagged left for review</span>{% endif %}
-      <button class="ok" type="submit">Approve all {{ clean|length }} {{ label }}drafts</button>
+      <button class="ok" type="submit" disabled>Approve all {{ clean|length }} {{ label }}drafts</button>
     </form>
     {% endif %}
   {% endif %}
 </div>
 
+<div class="banner warn" id="dirty-warning" hidden>Approve edited drafts individually or undo your edits to use bulk approval.</div>
+{% if skipped %}<div class="banner warn">{{ skipped }} changed or flagged draft(s) skipped. Review the current text and recipient.</div>{% endif %}
 {% if bulk_approved is not none %}
 <div class="banner ok">
   Approved {{ bulk_approved }} draft{{ '' if bulk_approved == 1 else 's' }}. They go out from the
@@ -104,12 +107,15 @@ pollSend();
       </div>
       {% if d.job_title %}
       <div class="muted" style="font-size:13px">
-        Role: {% if d.job_url %}<a href="{{ d.job_url }}" target="_blank" rel="noopener">{{ d.job_title }}</a>
+        Role: {% if d.job_url and d.job_url.startswith(('https://','http://')) %}<a href="{{ d.job_url }}" target="_blank" rel="noopener">{{ d.job_title }}</a>
               {% else %}{{ d.job_title }}{% endif %}
       </div>
       {% endif %}
       <div class="muted" style="font-size:13px">
-        Attaches on send: {{ attachment_label }}
+        Current attachment &middot; {{ attachment_label }}
+        {% if not attachment_label.startswith('nothing') %}
+          <a href="/drafts/{{ d.draft_id }}/attachment">Download for review</a>
+        {% endif %}
       </div>
     </div>
   </div>
@@ -117,7 +123,8 @@ pollSend();
   {% if d.error %}<div class="banner bad">{{ d.error }}</div>{% endif %}
 
   {% if d.status == 'pending_review' %}
-  <form method="post" action="/drafts/{{ d.draft_id }}/approve">
+  <form class="review" method="post" action="/drafts/{{ d.draft_id }}/approve">
+    <input type="hidden" name="version" value="{{ review_version(d) }}">
     <label>Subject</label>
     <input type="text" name="subject" value="{{ d.subject }}">
     <label>Body</label>
@@ -132,6 +139,14 @@ pollSend();
     <div style="margin-bottom:8px"><span class="muted">Subject:</span> {{ d.subject }}</div>
     <pre class="log" style="max-height:200px">{{ d.body }}</pre>
   </div>
+  {% if d.status in ['sending', 'uncertain'] %}
+  <p class="muted">If delivery was interrupted, check Gmail Sent first. An active send cannot be changed.</p>
+  <form method="post" action="/drafts/{{ d.draft_id }}/resolve" class="row"
+        onsubmit="return confirm('Have you checked this recipient and subject in Gmail Sent?')">
+    <button type="submit" name="result" value="sent">I found it in Sent</button>
+    <button type="submit" name="result" value="absent" class="ghost">Confirmed absent, return to review</button>
+  </form>
+  {% endif %}
   {% if d.status == 'approved' %}
   <form method="post" action="/drafts/{{ d.draft_id }}/send" style="margin-top:12px">
     <button class="ok" type="submit">Send this one now</button>
@@ -141,4 +156,20 @@ pollSend();
 </div>
 {% endfor %}
 
+<script>
+const bulk = document.getElementById('bulk');
+if (bulk) {
+  const fields = Array.from(document.querySelectorAll('.review input[type=text], .review textarea'));
+  const refreshBulk = () => {
+    const dirty = fields.some(field => field.value !== field.defaultValue);
+    bulk.querySelector('button').disabled = dirty;
+    document.getElementById('dirty-warning').hidden = !dirty;
+    return dirty;
+  };
+  document.addEventListener('input', refreshBulk);
+  window.addEventListener('pageshow', refreshBulk);
+  bulk.addEventListener('submit', event => { if (refreshBulk()) event.preventDefault(); });
+  refreshBulk();
+}
+</script>
 {% endblock %}

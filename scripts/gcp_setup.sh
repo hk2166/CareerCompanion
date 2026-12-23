@@ -164,7 +164,7 @@ if not refresh:
 line = "=" * 70
 print(f"""
 {line}
-Success. Paste these into .env on your Mac (and into Render if you use it):
+Success. Paste these into .env on your computer.
 
 GOOGLE_CLIENT_ID={cid}
 GOOGLE_CLIENT_SECRET={csec}

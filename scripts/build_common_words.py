@@ -7,7 +7,7 @@ never counts as a detail picked up from a job posting.
     but keeps domain words countable: 'payments' 4.48, 'wallet' 4.15,
     'latency' 3.31.
   * Job-posting boilerplate: words found in at least 5% of the scraped job
-    descriptions in Supabase ('inclusive', 'benefits', city names).
+    descriptions in local storage ('inclusive', 'benefits', city names).
 
     pip install wordfreq        # only this script needs it, not the app
     python3 scripts/build_common_words.py

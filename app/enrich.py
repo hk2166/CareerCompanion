@@ -103,7 +103,6 @@ def _names_overlap(a, b):
 
 def _dns_resolves(domain):
     try:
-        socket.setdefaulttimeout(3)
         socket.gethostbyname(domain)
         return True
     except Exception:
