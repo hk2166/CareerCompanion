@@ -13,7 +13,7 @@ POSTING = (
 TEMPLATE = ("Hi Jo,\n\nI'm applying for the Software Engineer Intern role at "
             "Frostline. I've attached my resume and would love to chat.\n\nAsha")
 GROUNDED = ("Hi Jo,\n\nI'm applying for the Software Engineer Intern role at "
-            "Frostline. The reefer anomaly alerts for dispatchers caught my eye. "
+            "Frostline. How do dispatchers handle false reefer anomaly alerts? "
             "I've attached my resume and would love to chat.\n\nAsha")
 
 

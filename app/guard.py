@@ -64,7 +64,77 @@ BANNED_PHRASES = [
     "in today's fast-paced world",
     "dear hiring manager",
     "to whom it may concern",
+    "pick your brain",
+    "caught my eye",
+    "open to a quick chat",
+    "the closest thing i've built",
+    "i know you're busy",
+    "great meeting you",
+    "as we discussed",
+    "could you refer me",
+    "would you refer me",
 ]
+
+# A job called "Software Engineer Intern" is still a useful role title.
+# Do not infer or advertise the sender's academic status from their CV.
+# Any mention counts in text that is only ever about the candidate (a headline).
+_ACADEMIC_WORDS = re.compile(
+    r"\b(?:students?|undergrads?|undergraduates?|freshers?)\b"
+    r"|\b(?:pursuing|studying for|working towards?)\s+(?:(?:my|an?)\s+)?"
+    r"(?:b\.?\s?tech|bachelor|master|degree|ph\.?d)\b"
+    r"|\b(?:final|first|second|third|fourth)[ -]year\b",
+    re.IGNORECASE)
+
+# An email may talk about students as the company's users ("your platform for
+# students"), and the sender blocks on this, so only match statements the
+# writer makes about themselves.
+_STATUS = r"(?:student|undergrad|undergraduate|fresher)\b"
+_IM = r"\b(?:i['’]m|i am|i was)\s+(?:(?:currently|still|also|just|only)\s+)*"
+# Words describing the student; stops at anything that starts a new phrase.
+_DESC = (r"(?:(?!(?:for|to|of|with|who|that|which|and|on|by|building|built|"
+         r"helping|making)\b)[\w.'’/&-]+\s+){0,5}")
+_YEAR = r"(?:final|first|second|third|fourth)[ -]year\b"
+_DEGREE = r"(?:b\.?\s?tech|bachelor|master|degree|ph\.?d)"
+_SELF_ACADEMIC = re.compile(
+    rf"{_IM}an?\s+{_DESC}{_STATUS}"
+    rf"|{_IM}(?:{_STATUS}|(?:in\s+)?(?:my\s+|an?\s+)?{_YEAR})"
+    rf"|\bas\s+an?\s+{_DESC}{_STATUS}[^.?!\n]{{0,60}},\s*i\b"
+    rf"|\bi\s+(?:built|made|wrote|learned|learnt|worked|created|developed|"
+    rf"started|shipped)\b[^.?!\n]{{0,80}}\bas\s+an?\s+{_DESC}{_STATUS}"
+    rf"|\b(?:my\s+name\s+is\s+\w+(?:\s+\w+)?|\w+\s+here),?\s+an?\s+{_DESC}{_STATUS}"
+    rf"|\b{_STATUS}\s+(?:here|like\s+me|myself)\b"
+    rf"|(?:^|[.!?\n])\s*{_YEAR}\s+{_DESC}{_STATUS}"
+    rf"|\bin\s+my\s+{_YEAR}"
+    rf"|\bmy\s+{_STATUS}"
+    rf"|(?:{_IM}|(?:^|[.!?\n])\s*(?:currently\s+)?)"
+    rf"(?:pursuing|studying\s+for|working\s+towards?)\s+(?:(?:my|an?)\s+)?{_DEGREE}"
+    rf"|\b(?:pursuing|studying\s+for|working\s+towards?)\s+my\s+{_DEGREE}",
+    re.IGNORECASE)
+_SUBJECT_STATUS = re.compile(
+    rf"\b{_STATUS}\s+(?:applying|seeking|looking|interested|at|from|who|with)\b"
+    rf"|\bfrom\s+an?\s+{_DESC}{_STATUS}", re.IGNORECASE)
+ACADEMIC_WARNING = (
+    "Remove academic status from the subject and body. Use the role in the "
+    "subject and describe one relevant piece of work in the email.")
+
+
+def mentions_academic_status(text):
+    """Does an email say the writer is a student? Other students are fine."""
+    return bool(_SELF_ACADEMIC.search(text or ""))
+
+
+def headline_is_academic(headline):
+    """A headline describes the candidate, so any academic wording counts."""
+    return bool(_ACADEMIC_WORDS.search(headline or ""))
+
+
+def subject_needs_rewrite(subject):
+    """Catch pitch-style subjects, including a title followed by a mini bio."""
+    return (not subject.strip() or mentions_academic_status(subject)
+            or bool(_SUBJECT_STATUS.search(subject))
+            or bool(re.search(r"[:|\r\n]|\b(?:quick question|pick your brain|"
+                              r"i built|who built|who builds|my experience)\b", subject, re.I)))
+
 
 # Phrasings that present the candidate as holding multiple roles at once.
 # The candidate may have overlapping internships on paper; an outreach email must
@@ -271,10 +341,10 @@ def urls_in(text):
 
 
 def outgoing_problems(text, *, known_urls, phone=""):
-    """What must stop an email from going out: a link on a profile site that
-    isn't one of the candidate's real URLs, or the candidate's phone number.
-    Returns a list of human-readable problems (empty = OK to send)."""
+    """Restrictions shared by generation and the final check before delivery."""
     problems = []
+    if mentions_academic_status(text):
+        problems.append(ACADEMIC_WARNING)
     known = set()
     for u in known_urls or []:
         known |= urls_in(u)
@@ -345,25 +415,20 @@ def verify_draft(subject, body, *, source_text, candidate_first_name,
 
     # ── HARD: invented numbers ────────────────────────────────────────────
     allowed = _numbers_in(source_text)
-    invented = sorted(n for n in _numbers_in(body) if n not in allowed)
+    invented = sorted(n for n in _numbers_in(blob_l) if n not in allowed)
     if invented:
         hard.append(
             f"numbers not found in the candidate profile or job posting "
             f"(likely invented): {', '.join(invented)}")
 
     # ── HARD: claimed years of experience ─────────────────────────────────
-    # The candidate is a student; any "N years of experience" claim about
-    # themselves is fabrication even if the number coincidentally appears in
-    # the sources (e.g. in the job's requirements).
-    yoe = re.search(r"\b(?:my|with|have|bring)\s+\d+\+?\s+years?", body_l)
+    # A requirement in the posting is not evidence of the candidate's tenure.
+    yoe = re.search(r"\b(?:my|with|have|bring)\s+\d+\+?\s+years?", blob_l)
     if yoe:
-        hard.append(f"claims years of experience ('{yoe.group(0)}') -- "
-                    f"the candidate is a student, this is fabricated")
+        hard.append(f"claims years of experience ('{yoe.group(0)}') without support")
 
     # ── HARD: invented links / phone number ───────────────────────────────
-    if known_urls is not None or phone:
-        hard += outgoing_problems(f"{subject}\n{body}",
-                                  known_urls=known_urls or [], phone=phone)
+    hard += outgoing_problems(f"{subject}\n{body}", known_urls=known_urls or [], phone=phone)
 
     # ── HARD: placeholder text ────────────────────────────────────────────
     ph = _PLACEHOLDER_RE.search(body) or _PLACEHOLDER_RE.search(subject)
@@ -387,7 +452,11 @@ def verify_draft(subject, body, *, source_text, candidate_first_name,
                 f"'{m.group(2).title()}' -- invented name")
 
     # ── SOFT: cliché AI phrases ───────────────────────────────────────────
-    found = [p for p in BANNED_PHRASES if p in blob_l]
+    if subject_needs_rewrite(subject):
+        soft.append("use a short role or team subject without a pitch, colon or personal bio")
+    if body.count("?") > 1:
+        soft.append("ask only one specific question that can be answered by email")
+    found = [p for p in BANNED_PHRASES if p in blob_l.replace("’", "'")]
     if found:
         soft.append("cliché phrases that read AI-written: "
                     + "; ".join(f"'{p}'" for p in found[:4]))
@@ -395,7 +464,7 @@ def verify_draft(subject, body, *, source_text, candidate_first_name,
     # ── SOFT: templated, nothing from this posting ────────────────────────
     if posting:
         generic = grounding_problem(
-            f"{subject}\n{body}", posting_terms(posting, common_text=common_text))
+            body, posting_terms(posting, common_text=common_text))
         if generic:
             soft.append(generic)
 
