@@ -1,23 +1,41 @@
 """CareerCompanion's single-user dashboard. Serve on the loopback interface."""
 
 import mimetypes
+import re
+import logging
 import threading
 import traceback
+from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import FastAPI, Request, Form, File, UploadFile, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from app import (config, store, sender, gmail_client, cv_parser, profiles, llm,
-                 resume, export)
+                 resume, export, providers, starter)
 from app.pipeline import run_pipeline
+from scraper.fetch import BOARD_VERIFIERS
 
 BASE_DIR = Path(__file__).resolve().parent
 
-app = FastAPI(title="CareerCompanion")
+@asynccontextmanager
+async def lifespan(app):
+    stop = threading.Event()
+    worker = threading.Thread(target=_scheduler, args=(stop,), daemon=True)
+    worker.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        worker.join(timeout=2)
+
+
+app = FastAPI(title="CareerCompanion", lifespan=lifespan)
+app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 templates.env.globals["storage_label"] = store.backend_label
 templates.env.globals["env_changed"] = config.env_changed_since_start
@@ -75,6 +93,7 @@ _send_state = {"running": False, "log": [], "summary": None}
 def dashboard(request: Request):
     counts = store.count_drafts_by_status()
     settings = store.get_settings()
+    accounts = store.sender_accounts()
     return templates.TemplateResponse(request, "dashboard.html", {"counts": counts,
         "pending": counts.get("pending_review", 0),
         "approved": counts.get("approved", 0),
@@ -82,12 +101,17 @@ def dashboard(request: Request):
         "failed": counts.get("failed", 0),
         "bad_address": counts.get("undeliverable", 0) + counts.get("bounced", 0),
         "sent_today": store.sent_today_count(),
-        "daily_cap": settings.get("daily_send_cap", 15),
+        "daily_cap": settings["daily_send_cap"],
         "limits": settings,
+        "apollo_configured": providers.configured("apollo", settings),
+        "verifier": providers.verifier(settings),
+        "contact_labels": export.EMAIL_SOURCES,
         "runs": store.recent_runs(settings["recent_runs_limit"] or None),
         "run_state": dict(_run_state),
         "manual_jobs": store.manual_jobs(settings["newsletter_limit"] or None),
-        "gmail_configured": bool(gmail_client.method()),
+        "accounts": accounts,
+        "gmail_configured": bool(accounts),
+        "has_legacy": any(a["legacy"] for a in accounts),
         "gmail_check": gmail_client.recent_check(),
         "profile_set": profiles.has_profile(settings),
         "model": llm.active_model(),
@@ -112,6 +136,7 @@ def drafts_page(request: Request, status_filter: str = "pending_review",
         limit=settings["drafts_limit"] or None)
     return templates.TemplateResponse(request, "drafts.html", {
         "drafts": rows,
+        "email_sources": export.EMAIL_SOURCES,
         "status_filter": status_filter,
         "track": track,
         "counts": counts, "plan": plan, "limits": settings, "sending": _send_state["running"],
@@ -156,6 +181,12 @@ def _settings_page(request, status_code=200, **extra):
     counts = store.count_drafts_by_status()
     ctx = {"s": settings, "saved": False, "sent_today": store.sent_today_count(),
            "plan": sender.batch_plan(settings, counts.get("approved", 0)),
+           "provider_rows": [(name, label, role, providers.source(name, settings))
+                             for name, (label, role) in providers.CATALOG.items()],
+           "verifiers": providers.VERIFIERS, "active_verifier": providers.verifier(settings),
+           "boards": store.all_ats_companies() or starter.load_starter_boards(),
+           "board_types": sorted(BOARD_VERIFIERS),
+           "location_default": config.LOCATION_MODE,
            "attachment_label": profiles.attachment_label(), **extra}
     return templates.TemplateResponse(request, "settings.html", ctx, status_code=status_code)
 
@@ -163,6 +194,57 @@ def _settings_page(request, status_code=200, **extra):
 @app.get("/settings", response_class=HTMLResponse)
 def settings_page(request: Request, saved: int = 0):
     return _settings_page(request, saved=bool(saved))
+
+
+@app.post("/settings/boards")
+def manage_board(request: Request, platform: str = Form(""), slug: str = Form(""),
+                 action: str = Form("add"), company: str = Form("")):
+    slug = slug.strip()
+    if (platform not in BOARD_VERIFIERS or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,99}", slug)
+            or action not in ("pause", "enable", "add") or len(company) > 120):
+        return _settings_page(request, 400, board_error="Choose a platform and enter just the board slug.")
+    if action == "add" and not BOARD_VERIFIERS[platform](slug):
+        return _settings_page(request, 400, board_error="Board could not be verified. Check the slug or try later.")
+    starter.seed_ats_companies_if_empty()
+    if action == "add":
+        store.upsert_ats_companies([{"platform": platform, "slug": slug,
+                                     "company_name": company.strip() or slug}])
+    if not store.set_board_enabled(platform, slug, action != "pause"):
+        return _settings_page(request, 400, board_error="This board is no longer available.")
+    return RedirectResponse("/settings?saved=1#boards", status_code=303)
+
+
+@app.post("/settings/providers")
+def save_provider(request: Request, name: str = Form(""), action: str = Form(""),
+                  api_key: str = Form("")):
+    try:
+        providers.update(name, action, api_key)
+    except ValueError as exc:
+        return _settings_page(request, status_code=400, provider_error=str(exc))
+    return RedirectResponse("/settings?saved=1#providers", status_code=303)
+
+
+@app.post("/settings/senders")
+def manage_sender(request: Request, action: str = Form("save"), account_id: str = Form(""),
+                  email: str = Form(""), app_password: str = Form(""),
+                  cap: str = Form("500"), enabled: str = Form("")):
+    try:
+        message = gmail_client.manage_sender(action, account_id, email, app_password,
+                                             cap.strip(), enabled == "on")
+    except (ValueError, gmail_client.SenderUnavailable) as exc:
+        return _settings_page(request, status_code=400, account_error=str(exc))
+    except OSError:
+        return _settings_page(request, status_code=400, account_error="Could not save sender settings.")
+    return _settings_page(request, account_message=message)
+
+
+@app.post("/settings/schedule")
+def schedule_search(hours: int = Form(...), mode: str = Form(...)):
+    try:
+        store.save_schedule(hours, mode)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return RedirectResponse("/settings?saved=1#schedule", status_code=303)
 
 
 @app.post("/settings")
@@ -182,6 +264,10 @@ def _save_settings(request, form):
         patch["cv_file"] = token
     limits = {key: form[key].strip() for key in config.limit_defaults() if key in form}
     try:
+        if "location_mode" in form:
+            if form["location_mode"] not in ("all", "india", "remote", "india_or_remote"):
+                raise ValueError("Choose a valid location scope.")
+            patch["location_mode"] = form["location_mode"]
         for key, value in limits.items():
             if not value.isascii() or not value.isdecimal():
                 raise ValueError(f"{key.replace('_', ' ').capitalize()} must be a whole number of 0 or more.")
@@ -324,8 +410,10 @@ def reject_draft(request: Request, draft_id: int):
 
 
 @app.post("/drafts/{draft_id}/send")
-def send_one(request: Request, draft_id: int):
-    ok, detail = sender.send_single(draft_id)
+def send_one(request: Request, draft_id: int, account_id: str = Form("")):
+    if not account_id and store.sender_accounts():
+        raise HTTPException(400, "Choose a sender from the review queue.")
+    ok, detail = sender.send_single(draft_id, account_id or None)
     if not ok:
         store.update_draft_if_status(draft_id, {"error": detail[:500]}, ["approved"])
     # Land on whichever tab the draft ended up in (sent, still approved,
@@ -343,13 +431,14 @@ def resolve_send(draft_id: int, result: str = Form(...)):
     return RedirectResponse(f"/drafts?status_filter={status}", status_code=303)
 
 
-def _background_send(state, limit):
+def _background_send(state, limit, sender_ids=None):
     def progress(total, sent, failed):
         state["progress"] = {"total": total, "sent": sent, "failed": failed}
 
     try:
         summary = sender.send_approved_batch(
-            limit=limit, log=lambda m: state["log"].append(str(m)), progress=progress)
+            limit=limit, log=lambda m: state["log"].append(str(m)), progress=progress,
+            sender_ids=sender_ids)
         state["summary"] = summary
         state["log"].append(summary.get("detail", ""))
     except Exception as exc:
@@ -359,15 +448,17 @@ def _background_send(state, limit):
 
 
 @app.post("/send-approved")
-def send_approved(limit: int | None = Form(None, ge=0)):
+def send_approved(limit: int = Form(..., ge=0), sender_ids: list[str] = Form([])):
     """The count confirmed in the UI is an additional upper bound."""
+    if not sender_ids:
+        raise HTTPException(400, "Confirm the sending accounts on the review page.")
     state = _send_state
     with _run_lock:
         start = not state["running"]
         if start:
             state.update(running=True, log=[], summary=None, progress=None)
     if start:
-        threading.Thread(target=_background_send, args=(state, limit),
+        threading.Thread(target=_background_send, args=(state, limit, sender_ids),
                          daemon=True).start()
     return RedirectResponse("/drafts?status_filter=approved&sending=1", status_code=303)
 
@@ -385,6 +476,32 @@ def send_status(request: Request):
 
 
 # ── Pipeline run ──────────────────────────────────────────────────────────
+
+def _scheduler(stop):
+    while not stop.is_set():
+        try:
+            _start_search(scheduled=True)
+        except Exception:
+            logging.exception("Scheduled job search could not start")
+        stop.wait(30)
+
+
+def _start_search(company_limit=None, enrich=False, draft=False, *, scheduled=False):
+    with _run_lock:
+        if _run_state["running"]:
+            return False
+        if scheduled:
+            settings = store.reserve_search()
+            if not settings:
+                return False
+            company_limit = settings["company_limit"]
+            enrich = settings["schedule_mode"] in ("enrich", "draft")
+            draft = settings["schedule_mode"] == "draft"
+        lines = ["Scheduled search started."] if scheduled else []
+        _run_state.update(running=True, log=lines, summary=None, error=None)
+        threading.Thread(target=_background_run, args=(company_limit, enrich, draft),
+                         daemon=True).start()
+        return True
 
 def _background_run(company_limit: int, do_enrich: bool, do_draft: bool):
     try:
@@ -409,15 +526,8 @@ def trigger_run(request: Request,
     # double-click can't launch two concurrent pipeline runs.
     if company_limit is None:
         company_limit = store.get_settings()["company_limit"]
-    with _run_lock:
-        if _run_state["running"]:
-            return RedirectResponse("/?busy=1", status_code=303)
-        _run_state.update(running=True, log=[], summary=None, error=None)
-    threading.Thread(
-        target=_background_run,
-        args=(company_limit, do_enrich == "on", do_draft == "on"),
-        daemon=True,
-    ).start()
+    if not _start_search(company_limit, do_enrich == "on", do_draft == "on"):
+        return RedirectResponse("/?busy=1", status_code=303)
     return RedirectResponse("/", status_code=303)
 
 

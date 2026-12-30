@@ -7,20 +7,15 @@ sender reputation. So an address is checked when a contact is found
 (app/enrich.py), again right before Gmail (app/sender.py), and existing data
 can be swept with scripts/check_emails.py.
 
-The check is enrich.so's email validation, on the same ENRICH_API_KEY as
-discovery: 1 credit per address, nothing for a 'risky' answer. Results:
-  valid   -- the mail server confirmed the mailbox exists
-  invalid -- it doesn't, or the domain takes no mail: sending would bounce
-  risky   -- couldn't tell (catch-all domain, Google/Microsoft not saying)
-  unknown -- ours, not enrich.so's: the check itself failed (no key, network,
-             out of credits). Says nothing about the address.
+The selected verifier is used for the entire check. An unavailable verifier
+returns unknown and blocks delivery without disclosing the address elsewhere.
 """
 
 import time
 
 import requests
 
-from app import config, store, usage
+from app import providers, store, usage
 
 VALIDATE_URL = "https://dev.enrich.so/api/v3/email-validation"
 
@@ -29,41 +24,74 @@ def _unknown(why):
     return {"result": "unknown", "message": why, "catch_all": False}
 
 
+def _verdict(name, body):
+    if not isinstance(body, dict):
+        return None
+    data = body if name == "bouncer" else body.get("data")
+    if not isinstance(data, dict) or body.get("success") is False:
+        return None
+    if name == "enrich":
+        result = data.get("result")
+        if result in ("valid", "invalid", "risky"):
+            return {"result": result, "message": str(data.get("message") or result),
+                    "catch_all": bool(data.get("isCatchAll"))}
+        return None
+    status = data.get("status")
+    if not isinstance(status, str):
+        return None
+    if name == "hunter":
+        result = {"valid": "valid", "invalid": "invalid", "accept_all": "risky",
+                  "disposable": "invalid", "unknown": "unknown"}.get(status)
+        catch_all = status == "accept_all" or data.get("accept_all") is True
+    else:
+        result = {"deliverable": "valid", "undeliverable": "invalid",
+                  "risky": "risky", "unknown": "unknown"}.get(status)
+        domain = data.get("domain")
+        catch_all = isinstance(domain, dict) and domain.get("acceptAll") == "yes"
+    if result:
+        return {"result": "risky" if catch_all and result == "valid" else result,
+                "message": f"{providers.CATALOG[name][0]} {status}", "catch_all": catch_all}
+
+
 def check(email):
-    """{'result': 'valid'|'invalid'|'risky'|'unknown', 'message': str,
-    'catch_all': bool}. Never raises."""
-    if not config.ENRICH_API_KEY:
-        return _unknown("ENRICH_API_KEY not set")
-    why = ""
-    retries = store.get_settings()["max_address_retries"]
+    settings = store.get_settings()
+    name = providers.verifier(settings)
+    key = providers.key(name, settings) if name else ""
+    if not key:
+        return _unknown("Select an available verifier in Settings and unlock the keyring")
+    label = providers.CATALOG[name][0] + " verification"
+    retries = settings["max_address_retries"]
     for attempt in range(retries + 1):
         if attempt:
             time.sleep(2 * attempt)
         try:
             usage.record("address_requests")
-            resp = requests.post(VALIDATE_URL, json={"email": email}, timeout=60,
-                                 headers={"x-api-key": config.ENRICH_API_KEY,
-                                          "Content-Type": "application/json",
-                                          "Accept": "application/json"})
-        except requests.RequestException as e:
-            why = f"network error: {e}"
+            options = dict(timeout=60, allow_redirects=False,
+                           headers={"x-api-key": key, "Accept": "application/json"})
+            if name == "enrich":
+                resp = requests.post(VALIDATE_URL, json={"email": email}, **options)
+            else:
+                url = ("https://api.hunter.io/v2/email-verifier" if name == "hunter"
+                       else "https://api.usebouncer.com/v1.1/email/verify")
+                resp = requests.get(url, params={"email": email}, **options)
+            if resp.status_code == 200:
+                verdict = _verdict(name, resp.json())
+                if verdict:
+                    usage.provider_result(label, "Unknown result" if verdict["result"] == "unknown" else "")
+                    return verdict
+                why = "unexpected address validation response"
+                usage.provider_result(label, why)
+                continue
+        except (requests.RequestException, ValueError):
+            why = "verification request or response failed"
+            usage.provider_result(label, why)
             continue
-        if resp.status_code == 200:
-            try:
-                payload = resp.json()
-                data = payload.get("data") if isinstance(payload, dict) else None
-                if not isinstance(data, dict):
-                    data = {}
-            except ValueError:
-                data = {}
-            if data.get("result") in ("valid", "invalid", "risky"):
-                return {"result": data["result"],
-                        "message": str(data.get("message") or data["result"]),
-                        "catch_all": bool(data.get("isCatchAll"))}
-            why = "unexpected address validation response"
+        if name == "hunter" and resp.status_code == 202:
+            why = "Hunter verification still pending"
+            usage.provider_result(label, why)
             continue
         why = f"address validation error {resp.status_code}"
-        # Bad key / out of credits / bad request won't fix themselves.
+        usage.provider_result(label, f"HTTP {resp.status_code}")
         if resp.status_code != 429 and resp.status_code < 500:
             break
     return _unknown(why)

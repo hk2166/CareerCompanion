@@ -21,14 +21,25 @@
   </div>
   {% if plan.approved %}
   <form method="post" action="/send-approved" id="batch-send"
-        onsubmit="return confirm('Send up to {{ plan.count }} of {{ plan.approved }} approved emails across all tracks?')">
+        onsubmit="return confirm('Send up to {{ plan.count }} of {{ plan.approved }} approved emails across all tracks using {{ plan.selected|length }} listed account(s)?')">
     <input type="hidden" name="limit" value="{{ plan.count }}">
-    <button class="ok" type="submit" {% if sending or not plan.count %}disabled{% endif %}>
+    {% for a in plan.selected %}<input type="hidden" name="sender_ids" value="{{ a.id }}">{% endfor %}
+    <button class="ok" type="submit" {% if sending or not plan.count or not plan.selected %}disabled{% endif %}>
       {% if sending %}Sending…{% elif plan.count %}Send up to {{ plan.count }} of {{ plan.approved }} approved{% else %}Sending paused{% endif %}
     </button>
   </form>
   {% endif %}
 </div>
+{% if plan.approved %}
+<div class="row" style="margin-bottom:12px">
+  {% if plan.selected %}
+    <strong>Batch senders</strong>
+    {% for a in plan.selected %}<span class="tag">{{ a.email }} &middot; {{ a.remaining }} left</span>{% endfor %}
+    {% if plan.selected|length > 1 %}<span class="muted">Accounts take turns.</span>{% endif %}
+  {% else %}<span class="muted">No senders available.</span>{% endif %}
+  <a href="/settings#senders">Manage accounts</a>
+</div>
+{% endif %}
 <div class="muted" style="font-size:13px; margin-bottom:18px">
   {{ limits.max_sends_per_run }} per batch &middot; {{ limits.daily_send_cap }} per day &middot;
   {% if limits.send_gap_max == 0 %}No added delay{% elif limits.send_gap_min == limits.send_gap_max %}
@@ -94,11 +105,14 @@
       <div class="muted" style="font-size:13px; margin-top:5px">
         {{ d.contact_name or '(no name)' }}{% if d.contact_title %}, {{ d.contact_title }}{% endif %}
         &middot; {{ d.contact_email }}
+        {% if d.email_source %}&middot; {{ email_sources.get(d.email_source, d.email_source) }}{% endif %}
+        {% if d.sender_email and d.status in ['sending','uncertain','sent','failed','bounced'] %}&middot; From {{ d.sender_email }}{% endif %}
       </div>
       {% if d.job_title %}
       <div class="muted" style="font-size:13px">
         Role: {% if d.job_url and d.job_url.startswith(('https://','http://')) %}<a href="{{ d.job_url }}" target="_blank" rel="noopener">{{ d.job_title }}</a>
               {% else %}{{ d.job_title }}{% endif %}
+        {% if d.job_source == 'remotejobs' %}&middot; <a href="https://remotejobs.org" target="_blank" rel="noopener">RemoteJobs.org</a>{% endif %}
       </div>
       {% endif %}
       <div class="muted" style="font-size:13px">
@@ -138,8 +152,15 @@
   </form>
   {% endif %}
   {% if d.status == 'approved' %}
-  <form method="post" action="/drafts/{{ d.draft_id }}/send" style="margin-top:12px">
-    <button class="ok" type="submit" {% if not plan.remaining %}disabled{% endif %}>Send this one now</button>
+  <form method="post" class="row" action="/drafts/{{ d.draft_id }}/send" style="margin-top:12px">
+    <label style="margin:0">From
+      <select name="account_id" required style="width:auto;max-width:100%">
+      {% for a in plan.selected %}
+        <option value="{{ a.id }}">{{ a.email }} ({{ a.remaining }} left)</option>
+      {% else %}<option value="">No sender available</option>{% endfor %}
+      </select>
+    </label>
+    <button class="ok" type="submit" {% if not plan.remaining or not plan.selected %}disabled{% endif %}>Send this one now</button>
   </form>
   {% endif %}
   {% endif %}

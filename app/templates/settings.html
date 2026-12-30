@@ -14,24 +14,150 @@
     position:sticky; bottom:12px; padding:12px 16px; border-radius:var(--radius);
     background:var(--panel); box-shadow:var(--shadow-lg); border:1px solid var(--border) }
   #limits input { scroll-margin:140px 0 }
-  #profile, #limits { scroll-margin-top:100px }
+  #profile, #limits, #senders, #schedule, #sources { scroll-margin-top:100px }
+  #senders h2, #schedule h2 { margin:0; font-size:17px }
+  #senders label, #schedule label { margin:0 }
+  #senders input:not([type=checkbox]), #schedule select { margin-top:5px }
+  .account { padding:14px 0; border-bottom:1px solid var(--hairline); gap:18px }
+  .account .identity { flex:1 1 190px; overflow-wrap:anywhere }
+  .account .cap { width:110px }
+  .account details { flex-basis:100%; font-size:13px }
+  .account summary { color:var(--accent); cursor:pointer }
+  .account progress { display:block; width:100%; height:6px; margin:7px 0; accent-color:var(--accent) }
+  #senders .entry, #schedule .entry { flex:1 1 200px }
+  #senders .row, #schedule .row { align-items:center }
+  #senders .edit { align-items:end; margin-top:14px }
 </style>
 {% endblock %}
 {% macro number(key, label, hint='') %}
   <label>{{ label }}
-    <input type="number" name="{{ key }}" value="{{ s[key] }}" min="0" step="1" required>
+    <input type="number" id="{{ key }}" name="{{ key }}" value="{{ s[key] }}" min="0" step="1" required>
     {% if hint %}<small>{{ hint }}</small>{% endif %}
   </label>
 {% endmacro %}
 {% block body %}
 <h1>Settings</h1>
-<p class="sub">Changes stay on this computer. {% if not cv_token %}<a href="#limits">Limits</a> &middot;{% endif %} <a href="#profile">Profile and CV</a></p>
+<p class="sub">{% if not cv_token %}<a href="#senders">Gmail accounts</a> &middot; <a href="#limits">Limits</a> &middot;
+  <a href="#providers">Contact providers</a> &middot; <a href="#schedule">Schedule</a> &middot; <a href="#sources">Job sources</a> &middot; <a href="#boards">Company boards</a> &middot;{% endif %} <a href="#profile">Profile and CV</a></p>
 {% if saved %}<div class="banner ok" role="status">Saved.</div>{% endif %}
 {% if cv_error %}<div class="banner bad" role="alert">{{ cv_error }}</div>{% endif %}
 {% if not cv_token %}
+<section id="providers" class="panel">
+  <h2>Contact providers</h2>
+  <p class="hint">Add keys to the system keyring. A saved key overrides the environment. Disable removes the saved key and stops using that provider. Use environment removes the saved key and restores the original configuration. Lookups may use credits.</p>
+  {% if provider_error %}<div class="banner bad" role="alert">{{ provider_error }}</div>{% endif %}
+  <form action="/settings/providers#providers" method="post" class="row verifier">
+    <label>Address verifier
+      <select name="name">
+      {% for v in ('auto',) + verifiers %}
+        <option value="{{ v }}" {% if v==s.get('verifier','auto') %}selected{% endif %}>{{ 'Automatic' if v=='auto' else ('enrich.so' if v=='enrich' else v.title()) }}</option>
+      {% endfor %}
+      </select>
+    </label>
+    <button name="action" value="verify">Save verifier</button>
+    {% if active_verifier %}<span class="tag ok">Selected · {{ 'enrich.so' if active_verifier == 'enrich' else active_verifier.title() }}</span>
+    {% else %}<span class="tag warn">Add a verifier key before sending</span>{% endif %}
+  </form>
+  <p class="hint">Automatic uses the first configured verifier in order of enrich.so, Hunter, then Bouncer. Failed checks pause delivery for that address.</p>
+  {% for id, label, role, source in provider_rows %}
+  <form action="/settings/providers#providers" method="post" class="account row">
+    <input type="hidden" name="name" value="{{ id }}">
+    <div class="identity"><strong>{{ label }}</strong> <span class="tag">{{ source }}</span><small class="hint">{{ role }}</small></div>
+    <input type="password" name="api_key" aria-label="{{ label }} API key" placeholder="Paste API key" autocomplete="new-password" maxlength="1500">
+    <button name="action" value="save">Save key</button>
+    {% if source in ['Keyring','Environment'] %}<button class="ghost" name="action" value="disable">Disable</button>{% endif %}
+    {% if source in ['Keyring','Disabled'] %}<button class="ghost" name="action" value="reset">Use environment</button>{% endif %}
+  </form>
+  {% endfor %}
+</section>
+{% set enabled_accounts = plan.accounts | selectattr("enabled") | list %}
+{% set total_cap = enabled_accounts | sum(attribute="cap") %}
+<section id="senders" class="panel">
+  <div class="row" style="justify-content:space-between">
+    <h2>Gmail accounts</h2>
+    <span class="tag">{{ enabled_accounts|length }} enabled &middot; {{ plan.capacity }} slots left across accounts</span>
+  </div>
+  <p class="hint">Confirmed batches take turns across enabled accounts. Each limit covers the last 24 hours of local sends and reservations. Gmail also counts mail sent outside this app.</p>
+  {% if account_error %}<p class="banner bad" role="alert">{{ account_error }}</p>{% endif %}
+  {% if account_message %}<p class="banner ok" role="status">{{ account_message }}</p>{% endif %}
+  {% for a in plan.accounts %}
+  <form class="account row" method="post" action="/settings/senders">
+    <input type="hidden" name="account_id" value="{{ a.id }}">
+    <div class="identity">
+      <strong>{{ a.email }}</strong>
+      <progress aria-label="Used account slots" max="{{ [a.cap, 1]|max }}" value="{{ [a.used, a.cap]|min }}"></progress>
+      <span class="hint">{{ a.used }} used &middot; {{ a.remaining }} available{% if a.legacy %} &middot; Original connection{% endif %}</span>
+    </div>
+    <label class="cap">24-hour limit<input type="number" min="0" required name="cap" value="{{ a.cap }}"></label>
+    <label><input type="checkbox" name="enabled" {% if a.enabled %}checked{% endif %}> Enabled</label>
+    <div class="row">
+      <button type="submit" name="action" value="save">Save account</button>
+      <button class="ghost" name="action" value="check" formnovalidate>Test login</button>
+      <button class="bad" name="action" value="remove" formnovalidate
+              onclick="return confirm('Remove this sender from CareerCompanion? Delivery history will stay on this computer.')">Remove</button>
+    </div>
+    <details><summary>Change app password</summary>
+      <label>New Google app password<input type="password" name="app_password" autocomplete="new-password" placeholder="Leave empty to keep the current login"></label>
+      <span class="hint">Save account to test and replace this login. This does not edit .env.</span>
+    </details>
+  </form>
+  {% endfor %}
+  <form method="post" action="/settings/senders">
+    <div class="row edit">
+      <label class="entry">Google email address<input type="email" name="email" required autocomplete="off" placeholder="you@gmail.com"></label>
+      <label class="entry">Google app password<input type="password" name="app_password" required autocomplete="new-password" placeholder="16 characters"></label>
+      <label style="width:110px">24-hour limit<input type="number" name="cap" min="0" value="500" required></label>
+      <label style="padding-bottom:10px"><input type="checkbox" name="enabled" checked> Enabled</label>
+      <button type="submit">Test &amp; add account</button>
+    </div>
+    <p class="hint"><a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">Create a Google app password</a> with 2-Step Verification. The login test sends no mail. New passwords stay in your system keyring.</p>
+  </form>
+</section>
+<form id="schedule" class="panel" method="post" action="/settings/schedule">
+  <div class="row" style="justify-content:space-between">
+    <h2>Scheduled job searches</h2>
+    {% if s.next_search %}<span class="tag ok">Next search {{ s.next_search[:16].replace('T',' ') }} UTC</span>{% else %}<span class="tag">Off</span>{% endif %}
+  </div>
+  <div class="row" style="align-items:end; margin-top:12px">
+    <label class="entry">Frequency<select name="hours">
+      {% for n in [0, 6, 12, 24] %}<option value="{{ n }}" {% if s.schedule_hours == n %}selected{% endif %}>{{ "Every " ~ n ~ " hours" if n else "Off" }}</option>{% endfor %}
+    </select></label>
+    <label class="entry">Run automatically<select name="mode">
+      {% for mode, label in [('search','Search only'),('enrich','Search and enrich contacts'),('draft','Search, enrich and draft for review')] %}
+      <option value="{{ mode }}" {% if s.schedule_mode == mode %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select></label>
+    <button type="submit" class="ghost">Save schedule</button>
+  </div>
+  <p class="hint">Keep the local server running. Enrichment and drafting can spend credits on every run. Sending always needs your confirmation.</p>
+</form>
+<details class="panel" id="boards" {% if board_error %}open{% endif %}>
+  <summary>Company boards · {{ boards|rejectattr('enabled','equalto',false)|list|length }} enabled out of {{ boards|length }}</summary>
+  <p class="hint">Use the company slug in the board URL, such as stripe in boards.greenhouse.io/stripe. The app checks the public board before saving.</p>
+  {% if board_error %}<p class="banner bad" role="alert">{{ board_error }}</p>{% endif %}
+  <form action="/settings/boards#boards" method="post" class="row board-form">
+    <label>Platform<select name="platform">{% for p in board_types %}<option {% if p == 'greenhouse' %}selected{% endif %}>{{ p }}</option>{% endfor %}</select></label>
+    <label>Board slug<input name="slug" type="text" required maxlength="100" placeholder="stripe"></label>
+    <label>Company name (optional)<input name="company" type="text" maxlength="120"></label>
+    <button>Verify and add</button>
+  </form>
+  <div class="board-list">
+    {% for b in boards %}
+    <form action="/settings/boards#boards" method="post" class="row board">
+      <input type="hidden" name="platform" value="{{ b.platform }}"><input type="hidden" name="slug" value="{{ b.slug }}">
+      <div><strong>{{ b.company_name or b.slug }}</strong><small class="hint">{{ b.platform }}/{{ b.slug }}</small></div>
+      {% if b.get('enabled', true) %}<button class="ghost" name="action" value="pause">Pause</button>
+      {% else %}<button name="action" value="enable">Enable</button>{% endif %}
+    </form>
+    {% endfor %}
+  </div>
+</details>
 <form method="post" action="/settings" id="limits">
   <section class="panel">
-    <h2>Sending</h2>
+    <div class="row" style="justify-content:space-between;margin-bottom:14px">
+      <h2 style="margin:0">Sending across all accounts</h2>
+      <button type="button" class="ghost" id="use-capacity" {% if not total_cap %}disabled{% endif %}>Use combined limit ({{ total_cap }})</button>
+    </div>
     <div class="limits">
       {{ number("daily_send_cap", "Daily send cap", "0 pauses all new sends. Resets at midnight UTC.") }}
       {{ number("max_sends_per_run", "Emails per batch", "0 pauses batches. Single sends still use the daily cap.") }}
@@ -50,23 +176,40 @@
     <h2>Jobs, contacts and drafts</h2>
     <div class="limits">
       {{ number("company_limit", "Companies to enrich per run", "0 skips contact lookup.") }}
+      {{ number("contact_retry_limit", "Missed companies to retry per run", "Uses remaining company slots after new companies. Set to 0 to pause retries.") }}
+      {{ number("max_contact_retries", "Retries per missed company", "Skips companies that already have a contact or draft. Set to 0 to stop.") }}
+      {{ number("contact_retry_hours", "Hours between contact attempts", "Minimum one hour. Retrying can spend provider credits.") }}
       {{ number("max_contacts_per_company", "Contacts per company", "0 skips lookup. Above 3 allows multiple people in the same role.") }}
+      {{ number("max_apollo_per_run", "People to enrich via Apollo per run", "Requires an Apollo key. Counts each person requested, even if no email comes back. Set to 0 to skip Apollo.") }}
       {{ number("max_drafts_per_run", "AI drafts per run", "0 skips drafting, including for existing contacts.") }}
       {{ number("max_draft_retries", "Rewrites per flagged draft", "0 keeps the first draft for review.") }}
     </div>
     <p class="hint">High limits can increase charges for lookup, verification and AI. The pipeline stops at review.</p>
   </section>
 
-  <details class="panel" {% if cv_error %}open{% endif %}>
+  <details class="panel" id="sources" {% if cv_error %}open{% endif %}>
     <summary>Job sources</summary>
     <div class="limits">
+      <label>Job locations<select name="location_mode" style="margin-top:6px">
+        {% for value, label in [('all','All locations'),('india','India'),('remote','Remote'),('india_or_remote','India or remote')] %}
+        <option value="{{ value }}" {% if s.get('location_mode',location_default) == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select></label>
+      {{ number("simplify_internships_limit", "SimplifyJobs internships") }}
+      {{ number("simplify_grads_limit", "SimplifyJobs new grad roles") }}
+      {{ number("remotejobs_limit", "RemoteJobs.org programming jobs") }}
+      {{ number("remotefirst_limit", "Remote First Jobs", "Internship and entry-level feeds combined.") }}
+      {{ number("pythonjobs_limit", "Python.org jobs") }}
+      {{ number("golangprojects_limit", "GolangProjects jobs") }}
+      {{ number("fossjobs_limit", "FOSS Jobs") }}
+      {{ number("ats_limit", "Company boards per search", "Checks enabled boards in list order. Set to 0 to skip all.") }}
       {{ number("themuse_limit", "The Muse pages per search") }}
       {{ number("arbeitnow_limit", "Arbeitnow pages") }}
       {{ number("himalayas_limit", "Himalayas jobs") }}
       {{ number("jobicy_limit", "Jobicy jobs per industry") }}
       {{ number("hackernews_limit", "Hacker News threads to check") }}
     </div>
-    <p class="hint">0 skips that source. Job boards may return fewer results. Other feeds and company boards keep their usual coverage.</p>
+    <p class="hint">0 skips that source. Job boards may return fewer results. <a href="#boards">Manage individual company boards</a>.</p>
   </details>
   <details class="panel" {% if cv_error %}open{% endif %}>
     <summary>Experience, writing, CV and address checks</summary>
@@ -100,12 +243,21 @@
   const form = document.getElementById('limits');
   const fields = form.elements;
   const preview = document.getElementById('next-count');
+  const openSources = () => {
+    if (['#sources', '#boards'].includes(location.hash)) document.querySelector(location.hash).open = true;
+  };
+  window.addEventListener('hashchange', openSources);
+  openSources();
+  document.getElementById('use-capacity').onclick = () => {
+    fields.daily_send_cap.value = fields.max_sends_per_run.value = {{ total_cap }};
+    form.dispatchEvent(new Event('input'));
+  };
   const update = () => {
     const low = fields.send_gap_min, high = fields.send_gap_max;
     high.setCustomValidity(low.valueAsNumber > high.valueAsNumber ? 'Enter a maximum at least as large as the minimum.' : '');
     const daily = fields.daily_send_cap.valueAsNumber;
     const batch = fields.max_sends_per_run.valueAsNumber;
-    const available = Math.max(0, daily - {{ plan.used }});
+    const available = Math.min({{ plan.capacity }}, Math.max(0, daily - {{ plan.used }}));
     document.getElementById('slots').textContent = Number.isInteger(available) ? available : '–';
     const next = Math.min({{ plan.approved }}, batch, available);
     preview.textContent = !Number.isInteger(next) || next < 0 ? 'Enter whole numbers of 0 or more.'
@@ -114,7 +266,8 @@
   };
   form.addEventListener('input', () => {
     update();
-    document.getElementById('unsaved').hidden = !Array.from(form.querySelectorAll('input')).some(el => el.value !== el.defaultValue);
+    document.getElementById('unsaved').hidden = !Array.from(form.querySelectorAll('input')).some(el => el.value !== el.defaultValue)
+      && !Array.from(fields.location_mode.options).some(o => o.selected !== o.defaultSelected);
   });
   form.addEventListener('invalid', event => {
     const section = event.target.closest('details');

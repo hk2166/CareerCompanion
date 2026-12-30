@@ -229,8 +229,8 @@ missing_items() {
   have ANTHROPIC_API_KEY quiet || have OPENAI_API_KEY quiet \
     || have DEEPSEEK_API_KEY quiet \
     || say "  - an AI key: Claude, OpenAI or DeepSeek (step 3). Nothing can be drafted without one."
-  have ENRICH_API_KEY quiet \
-    || say "  - ENRICH_API_KEY (step 5). Without it nothing can be sent."
+  have ENRICH_API_KEY quiet || have HUNTER_API_KEY quiet || have BOUNCER_API_KEY quiet \
+    || say "  - Choose an address verifier in Settings before sending."
   if [ "$GMAIL_STATE" = failed ]; then
     say "  - Gmail (step 6): saved, but the login check failed. Sending stays off until it works."
   elif ! gmail_configured; then
@@ -481,17 +481,22 @@ step_storage() {
 
 step_contacts() {
   header 5 "Contacts"
-  # Done once enrich.so has a key; a re-run doesn't ask for Prospeo again.
+  say "You can skip these steps and add Apollo, Hunter, enrich.so, Prospeo or Bouncer in Settings."
   if have ENRICH_API_KEY quiet; then
     key_status ENRICH_API_KEY "enrich.so"
+    key_status APOLLO_API_KEY "Apollo (optional)"
     key_status PROSPEO_API_KEY "Prospeo (optional)"
+    say "  Manage provider keys in Settings."
     return 0
   fi
   say "enrich.so finds the CEO / CTO / HR contact at each company and checks"
   say "every address before an email goes to it."
   ask_key ENRICH_API_KEY "enrich.so" "https://enrich.so" \
-    "Without an enrich.so key nothing can be sent: finding contacts and checking addresses both need it."
-  say "Prospeo is an optional second source when enrich.so finds nobody."
+    "Optional. Hunter and Bouncer can also check addresses." || true
+  say "Apollo can find contacts first. Enable People Search and Bulk People Enrichment."
+  say "Enrichment may use credits. Adjust the Apollo limit in Settings."
+  ask_key APOLLO_API_KEY "Apollo (optional)" "https://developer.apollo.io/" || true
+  say "Prospeo can find missing emails for people identified by enrich.so."
   ask_key PROSPEO_API_KEY "Prospeo (optional)" "https://prospeo.io" || true
 }
 
@@ -647,7 +652,7 @@ step_gmail() {
     while :; do
       ask email "Gmail address to send from (Enter to skip for now):"
       if [ -z "$email" ]; then
-        say "  Skipped. Sending stays off until you run ./setup.sh again."
+        say "  Add Gmail accounts from Settings in the dashboard."
         return 0
       fi
       case "$email" in

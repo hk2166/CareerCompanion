@@ -1,3 +1,5 @@
+/resume_assets/** export-ignore
+/resume_assets export-ignore
 /profile/** export-ignore
 /clientscout/** export-ignore
 /docs/superpowers/** export-ignore
@@ -10,3 +12,5 @@
 /.env export-ignore
 /.setup-backup export-ignore
 /HANDOFF.md export-ignore
+*.sh text eol=lf
+*.cmd text eol=crlf

@@ -60,7 +60,8 @@ def test_creates_from_example_when_missing(tmp_path):
     path = tmp_path / ".env"
     envfile.set_value(path, "A", "1")
     assert path.read_text() == "# how to fill this in\nA=1\nB=2\n"
-    assert (path.stat().st_mode & 0o777) == 0o600
+    if os.name != "nt":
+        assert (path.stat().st_mode & 0o777) == 0o600
 
 
 def test_rejects_newline(tmp_path):
@@ -115,7 +116,7 @@ def test_cli_rejects_multiline_stdin(tmp_path):
 # .env.example is copied to .env on the first save. A placeholder there would
 # read as "already set" (setup would skip the question).
 SECRET_KEYS = [
-    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_API_KEY", "HUNTER_API_KEY", "BOUNCER_API_KEY", "APOLLO_API_KEY",
     "OPENAI_API_KEY", "DEEPSEEK_API_KEY", "ENRICH_API_KEY", "PROSPEO_API_KEY",
     "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REFRESH_TOKEN",
     "SENDER_EMAIL", "GMAIL_APP_PASSWORD",
@@ -139,4 +140,5 @@ def test_existing_loose_env_is_tightened(tmp_path):
     path.write_text("A=1\n")
     path.chmod(0o644)
     envfile.set_value(path, "A", "2")
-    assert (path.stat().st_mode & 0o777) == 0o600
+    if os.name != "nt":
+        assert (path.stat().st_mode & 0o777) == 0o600

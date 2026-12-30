@@ -1,11 +1,9 @@
 """Company -> domain -> CEO / CTO / HR contacts.
 
-Two providers, used for what each is actually good at:
-  * enrich.so lead-finder  -- SEARCHES a domain for people matching a
-    persona. This is the only one that can do discovery.
-  * Prospeo enrich-person  -- IDENTIFIES an already-named person and returns
-    their email. Used as a second tier when enrich.so finds the person but
-    can't reveal an address, or reveals one that doesn't exist.
+  * Apollo searches by domain and title, then enriches selected IDs.
+  * Hunter checks named work addresses by domain.
+  * enrich.so lead-finder searches for any remaining roles.
+  * Prospeo looks up a named person when enrich.so can't find a usable email.
   * guessed careers@/jobs@/... -- last resort when no named person resolves.
 
 Every address is checked before it's kept (app/mailcheck.py): most guessed
@@ -21,7 +19,7 @@ import time
 
 import requests
 
-from app import config, mailcheck
+from app import apollo, hunter, mailcheck, providers, store, usage
 
 BROWSER_HEADERS = {
     "User-Agent": ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
@@ -164,22 +162,31 @@ def find_domain(company, posting_email=""):
 # ── enrich.so ─────────────────────────────────────────────────────────────
 
 def _enrich_request(method, path, body=None, retries=2):
-    if not config.ENRICH_API_KEY:
+    key = providers.key("enrich")
+    if not key:
         raise RuntimeError("ENRICH_API_KEY not set")
     headers = {
         "Content-Type": "application/json",
         "Accept": "application/json",
-        "x-api-key": config.ENRICH_API_KEY,
-        "Authorization": f"Bearer {config.ENRICH_API_KEY}",
+        "x-api-key": key,
+        "Authorization": f"Bearer {key}",
     }
     last = None
     for attempt in range(1, retries + 1):
         try:
             resp = requests.request(method, ENRICH_BASE + path,
-                                    headers=headers, json=body, timeout=30)
+                                    headers=headers, json=body, timeout=30, allow_redirects=False)
             resp.raise_for_status()
-            return resp.json()
+            data = resp.json()
+            if not isinstance(data, dict) or data.get("success") is False:
+                raise ValueError("Unexpected enrich.so response")
+            usage.provider_result("enrich.so")
+            return data
         except Exception as e:
+            status = getattr(getattr(e, "response", None), "status_code", None)
+            usage.provider_result("enrich.so", f"HTTP {status}" if status else "Request or response error")
+            if status and 400 <= status < 500 and status != 429:
+                raise
             last = e
             if attempt < retries:
                 time.sleep(2 * attempt)
@@ -227,7 +234,8 @@ def _reveal_emails(lead_ids):
 
 def prospeo_email(first, last, company, domain):
     """Second email-finder tier for an already-identified person."""
-    if not config.PROSPEO_API_KEY or not (first or last):
+    key = providers.key("prospeo")
+    if not key or not (first or last):
         return ""
     payload = {}
     if first:
@@ -242,17 +250,22 @@ def prospeo_email(first, last, company, domain):
         # only_verified_email: no address rather than an unconfirmed one
         # (and no charge when there isn't a verified one).
         resp = requests.post("https://api.prospeo.io/enrich-person",
-                             headers={"X-KEY": config.PROSPEO_API_KEY,
+                             headers={"X-KEY": key,
                                       "Content-Type": "application/json"},
                              json={"only_verified_email": True, "data": payload},
-                             timeout=20)
+                             timeout=20, allow_redirects=False)
         if resp.status_code != 200:
+            usage.provider_result("Prospeo", f"HTTP {resp.status_code}")
             return ""
         data = resp.json()
         if data.get("error"):
+            usage.provider_result("Prospeo", "Lookup rejected")
             return ""
-        return (data.get("person", {}).get("email", {}).get("email") or "").strip()
+        email = (data.get("person", {}).get("email", {}).get("email") or "").strip()
+        usage.provider_result("Prospeo")
+        return email
     except Exception:
+        usage.provider_result("Prospeo", "Request or response error")
         return ""
 
 
@@ -286,24 +299,19 @@ def find_role_inbox(domain, skip=()):
     return None, f"none of the {tried} role inboxes tried at {domain} takes mail"
 
 
-# ── Public entry point ────────────────────────────────────────────────────
+# ── Named contacts ────────────────────────────────────────────────────────
 
-def find_contacts(company_name, domain, *, limit=None):
-    """Returns a list of contact dicts ready for the `contacts` table, every
-    address checked. Never raises -- a company that can't be enriched, or
-    where no address takes mail, returns []."""
-    if limit is None:
-        from app import store
-        limit = store.get_settings()["max_contacts_per_company"]
-    if limit <= 0:
-        return []
-    try:
-        people = _search_domain(domain)
-    except Exception:
-        people = []
-
+def _pick_targets(people, limit, existing=()):
+    """Spend reveals on distinct roles first, across both discovery providers."""
+    covered = {c["persona"] for c in existing}
+    names = {c["full_name"].casefold() for c in existing if c["full_name"]}
     targets = []
     for p in people:
+        if not isinstance(p, dict) or not isinstance(p.get("jobTitle"), str):
+            continue
+        name = f"{p.get('firstName') or ''} {p.get('lastName') or ''}".strip()
+        if name and name.casefold() in names:
+            continue
         persona = classify_persona(p.get("jobTitle"))
         if persona:
             targets.append((persona, p))
@@ -318,14 +326,58 @@ def find_contacts(company_name, domain, *, limit=None):
         if lead_id and lead_id in seen:
             continue
         seen.add(lead_id)
-        if persona in first:
+        if persona in first or persona in covered:
             extra.append((persona, person))
         else:
             first[persona] = person
     picked = list(first.items())
     if limit > len(rank):
         picked.extend(extra)
-    picked = picked[:limit]
+    return picked[:limit - len(existing)]
+
+
+def _apollo_contacts(client, domain, limit):
+    picked = _pick_targets(client.search(domain), limit)
+    matches = client.enrich(domain, [p["id"] for _, p in picked])
+    out, seen = [], set()
+    for persona, lead in picked:
+        contact = matches.get(lead["id"])
+        if not contact:
+            continue
+        title = contact["title"] or lead["jobTitle"]
+        if classify_persona(title) != persona:
+            continue
+        email = contact["email"]
+        if email.casefold() in seen:
+            continue
+        seen.add(email.casefold())
+        resolved = checked(email, "apollo")
+        if resolved:
+            out.append({**contact, "title": title, "persona": persona,
+                        "email_source": "apollo", "verified": resolved[2]})
+    return out
+
+
+def _fill_from_hunter(domain, limit, out):
+    used = {c["email"].casefold() for c in out}
+    for persona, person in _pick_targets(hunter.search(domain), limit, out):
+        if person["id"] in used:
+            continue
+        result = checked(person["email"], "hunter")
+        if result:
+            out.append({"full_name": (person["firstName"] + " " + person["lastName"]).strip(),
+                        "title": person["jobTitle"], "persona": persona, "email": result[0],
+                        "email_source": "hunter", "verified": result[2],
+                        "linkedin_url": person["linkedinUrl"], "city": "", "country": ""})
+            used.add(person["id"])
+
+
+def _fill_from_enrich(company_name, domain, limit, out):
+    try:
+        people = _search_domain(domain)
+    except Exception:
+        return
+    picked = _pick_targets(people, limit, out)
 
     revealed = {}
     lead_ids = [p.get("id") for _, p in picked if p.get("id")]
@@ -335,15 +387,18 @@ def find_contacts(company_name, domain, *, limit=None):
         except Exception:
             revealed = {}
 
-    out = []
-    used = set()
+    used = {c["email"].casefold() for c in out}
     for persona, p in picked:
         first = p.get("firstName", "") or ""
         last = p.get("lastName", "") or ""
         rev = revealed.get(p.get("id", ""), {})
         raw = rev.get("emailAddress") or rev.get("email") or ""
+        if not isinstance(raw, str):
+            raw = ""
         email_domain = raw.split("@")[-1].lower() if "@" in raw else ""
 
+        if raw.casefold() in used:
+            continue
         resolved = None
         if raw and email_domain == domain.lower():
             resolved = checked(raw, "enrich")
@@ -369,6 +424,25 @@ def find_contacts(company_name, domain, *, limit=None):
             "city": p.get("city") or "",
             "country": p.get("countryName") or "",
         })
+
+
+# ── Public entry point ────────────────────────────────────────────────────
+
+def find_contacts(company_name, domain, *, limit=None, apollo_client=None):
+    """Return checked contacts for one company, within the shared run budget."""
+    if limit is None:
+        limit = store.get_settings()["max_contacts_per_company"]
+    if limit <= 0 or not domain:
+        return []
+    out = []
+    if providers.configured("apollo", store.get_settings()):
+        if apollo_client is None:
+            apollo_client = apollo.Client(store.get_settings()["max_apollo_per_run"])
+        out = _apollo_contacts(apollo_client, domain.lower(), limit)
+    if len(out) < limit:
+        _fill_from_hunter(domain, limit, out)
+    if len(out) < limit:
+        _fill_from_enrich(company_name, domain, limit, out)
 
     # Nothing named resolved -- fall back to a role inbox that takes mail, so
     # the company stays actionable. email_source 'guessed' tells it apart.

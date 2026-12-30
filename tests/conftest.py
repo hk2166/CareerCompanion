@@ -21,7 +21,7 @@ def isolated_storage(monkeypatch, tmp_path):
     # No real credentials in any test: keys exported in the shell or kept in
     # .env must never reach a real service. Tests that need a value set it.
     for name in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "DEEPSEEK_API_KEY",
-                 "ENRICH_API_KEY", "PROSPEO_API_KEY", "GOOGLE_CLIENT_ID",
+                 "HUNTER_API_KEY", "BOUNCER_API_KEY", "APOLLO_API_KEY", "ENRICH_API_KEY", "PROSPEO_API_KEY", "GOOGLE_CLIENT_ID",
                  "GOOGLE_CLIENT_SECRET", "GOOGLE_REFRESH_TOKEN", "SENDER_EMAIL"):
         monkeypatch.setattr(config, name, "")
     monkeypatch.setattr(config, "GMAIL_APP_PASSWORD", "", raising=False)

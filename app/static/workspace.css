@@ -1,0 +1,118 @@
+:root {
+  --bg:#f5f6fb; --text:#1c213a; --muted:#5a627c; --accent:#5043ce;
+  --panel-2:#eef0f8; --accent-soft:#eae8ff; --border:#dfe2ef; --hairline:#e4e7f0;
+  --material:#ffffffed; --ok:#137054; --warn:#8e4c0e; --bad:#ae243b;
+  --shadow-sm:0 3px 9px #23234a06; --radius:18px;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --bg:#101323; --panel:#1b1f33; --panel-2:#272c45; --material:#15182bea;
+    --text:#eff0ff; --muted:#b4bbd4; --accent:#beb6ff; --on-accent:#161036;
+    --accent-soft:#353355; --border:#343955; --hairline:#343955; --ok:#74e3bc;
+    --warn:#ffc57b; --bad:#ff899a;
+  }
+}
+html {scroll-padding-top:98px}
+:focus-visible {outline:3px solid var(--accent);outline-offset:3px}
+#topbar {padding:14px max(24px,calc((100% - 1132px)/2)); justify-content:space-between;border-bottom:1px solid var(--border)}
+#topbar .brand {display:flex;gap:10px;align-items:center;color:var(--text);font-size:18px;font-weight:750;letter-spacing:-.7px;text-decoration:none}
+#topbar nav {background:none;gap:4px;padding:0}
+#topbar nav a {padding:9px 14px;font-weight:600;border-radius:10px}
+#topbar nav a:is(:hover,.active),.btn.ghost.active {background:var(--accent-soft);color:var(--accent);box-shadow:none}
+main {animation:none}
+h1 {font-size:clamp(30px,4vw,38px);letter-spacing:-.045em}
+h2 {letter-spacing:-.03em;font-size:21px}
+button,.btn {padding:10px 16px;border-radius:10px;font-weight:600;white-space:normal}
+button:hover:not(:disabled),.btn:hover {transform:translateY(-1px)}
+button.ok {color:var(--panel)}
+input,progress {accent-color:var(--accent)}
+.row>* {min-width:0}
+.hero {
+  display:flex;align-items:center;isolation:isolate;position:relative;overflow:hidden;
+  border-radius:24px;padding:28px 34px;margin-bottom:22px;color:white;
+  background:radial-gradient(ellipse at 94% 105%,#7363e9,transparent 52%),linear-gradient(109deg,#181a3c,#32297b);
+}
+.hero::before {content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(#ffffff36 1px,transparent 1.2px) 0 0/18px 18px;mask-image:linear-gradient(90deg,transparent 33%,black)}
+.hero .eyebrow {font:600 11px var(--mono);text-transform:uppercase;color:#a3fadc;letter-spacing:1.7px;display:flex;align-items:center;gap:10px}
+.hero i {width:7px;height:7px;border-radius:100%;background:currentColor;box-shadow:0 0 0 4px #9bf4d61a}
+.hero h1 {margin:13px 0 6px;font-size:clamp(34px,4vw,44px)}
+.hero p {font-size:15px;margin:0 0 20px;color:#dadcf9}
+.hero .btn {background:#9bf4d6;color:#152836;gap:12px}
+.hero .jump {margin-left:18px;font-weight:550;color:white;font-size:14px}
+.hero :focus-visible {outline-color:white}
+.route {width:42%;position:absolute;right:3%;z-index:-1}
+.metrics {gap:12px;grid-template-columns:repeat(6,minmax(0,1fr))}
+.metrics .card {display:flex;flex-direction:column;gap:7px;padding:16px;position:relative}
+.metrics .l {order:-1;margin:0;font-size:12px;line-height:16px;font-weight:600}
+.metrics .n {font-size:clamp(22px,2.1vw,30px);overflow-wrap:anywhere}
+.metrics .card:first-child {background:var(--accent-soft);border-color:transparent;color:var(--accent)}
+.metrics progress {width:100%;height:5px}
+a.card {color:inherit;transition:border-color .2s,box-shadow .2s}
+a.card:hover {border-color:var(--accent);text-decoration:none;box-shadow:0 6px 16px #33249f10}
+a.card::after {content:"↗";position:absolute;right:13px;bottom:14px;color:var(--accent)}
+.search-controls {gap:16px;padding:16px 0;border-block:1px solid var(--hairline)}
+.search-controls button {margin-left:auto}
+#providers h2 {margin:0}
+#providers .account:last-child {border:none;padding-bottom:0}
+#providers input[type=password] {flex:1 1 170px;width:auto}
+#providers .verifier {margin-top:14px;align-items:end}
+#providers label {margin:0}
+#providers select {margin-top:4px}
+#providers .tag {align-self:center}
+.banner,.panel,footer {overflow-wrap:anywhere}
+footer {max-width:1180px;margin:auto}
+@media(max-width:1030px) {
+  .metrics {grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:880px) {
+  #topbar {gap:6px;padding:12px 16px 6px}
+  #topbar nav {width:100%;overflow:auto;flex-wrap:nowrap;padding:4px}
+  #topbar nav a {padding:9px 11px;white-space:nowrap}
+  html {scroll-padding-top:120px}
+  .route {width:34%;right:-1%}
+  .hero p {max-width:36ch}
+}
+@media(max-width:640px) {
+  .hero {padding:22px}
+  .hero p {max-width:65%}
+  .hero .jump {display:inline-block;margin:10px 0 0 6px;font-size:13px}
+  .route {width:46%;top:19%;right:-4%}
+  .metrics {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .metrics .card {padding:14px}
+  #topbar nav {display:grid;grid-template-columns:repeat(3,1fr);overflow:visible}
+  #topbar nav a {text-align:center;padding:6px 2px;font-size:12px}
+  html {scroll-padding-top:148px}
+  .panel {padding:16px;overflow-x:auto}
+  .search-controls button {width:100%;justify-content:center}
+  input,select,textarea {max-width:100%}
+}
+@media(prefers-reduced-motion:reduce) {
+  button:hover:not(:disabled),.btn:hover {transform:none}
+}
+@media(prefers-contrast:more) {
+  :root {--border:var(--muted);--hairline:var(--muted)}
+}
+
+@media(prefers-reduced-motion:no-preference) {
+  .hero i.live {animation:pulse 1.5s ease-in-out infinite}
+  @keyframes pulse {50% {box-shadow:0 0 0 8px #9bf4d600}}
+}
+@media(max-width:640px) {
+  .banner .tag,.account .tag {white-space:normal;overflow-wrap:anywhere}
+}
+
+#boards summary,.run-detail summary {cursor:pointer;font-weight:600;color:var(--accent)}
+.board-form {align-items:end}
+.board-form label {flex:1 1 150px;margin:0}
+.board-form input,.board-form select {margin-top:5px}
+.board-list,.service-grid {display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,234px),1fr));margin-top:16px}
+.board,.service {border:1px solid var(--border);padding:12px;border-radius:12px}
+.board {justify-content:space-between}
+.board .hint {margin:2px 0 0}
+.board button {font-size:12px;padding:8px 12px}
+.service {display:flex;flex-direction:column;align-items:start;gap:6px;font-size:13px}
+.service .row {width:100%}
+.service progress {flex:1 1 75px;width:75px}
+.service small {color:var(--warn);font-size:12px}
+.run-detail {white-space:normal;overflow-wrap:anywhere}
+.run-detail .banner {margin:0 0 10px}

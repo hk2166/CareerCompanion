@@ -35,6 +35,7 @@
     <td>
       <span class="tag {% if c.outreach_state=='contacted' %}ok{% elif c.outreach_state in ['no_contact','skipped'] %}bad{% else %}warn{% endif %}">
         {{ c.outreach_state.replace('_',' ') }}
+        {% if c.outreach_state == 'no_contact' and c.get('contact_retries') %} · {{ c.contact_retries }} retries{% endif %}
       </span>
     </td>
     <td class="muted">{{ c.domain_method or '-' }}</td>

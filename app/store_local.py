@@ -3,10 +3,10 @@ backed by JSON files under DB_DIR.
 
 Layout: one `{"next_id": int, "rows": [...]}` file per table, `settings.json`
 for the single settings object, and an append-only `jobs.jsonl`. Every public
-function runs under an exclusive flock on DB_DIR/.lock and reads from disk, so
+function runs under an exclusive file lock on DB_DIR/.lock and reads from disk, so
 several processes (web server, pipeline, scripts) can share one directory."""
 
-import fcntl
+from filelock import FileLock, Timeout
 import functools
 import hashlib
 import json
@@ -15,7 +15,7 @@ import os
 import tempfile
 import threading
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from app import config
 from scraper.sources.util import normalize_date
@@ -45,9 +45,9 @@ _COLUMNS = {
 
 DRAFT_QUEUE_COLUMNS = [
     "draft_id", "subject", "body", "status", "created_at", "error",
-    "contact_name", "contact_title", "contact_email", "persona", "verified",
+    "contact_name", "contact_title", "contact_email", "email_source", "persona", "verified",
     "linkedin_url", "company_name", "company_domain", "job_title", "job_url",
-    "role_category",
+    "role_category", "sender_email", "job_source",
 ]
 
 _SETTINGS_DEFAULTS = {
@@ -78,14 +78,12 @@ def _locked(fn):
             finally:
                 _tls.depth -= 1
         DB_DIR.mkdir(parents=True, exist_ok=True)
-        with open(DB_DIR / ".lock", "a+") as lock_file:
-            fcntl.flock(lock_file, fcntl.LOCK_EX)
+        with FileLock(DB_DIR / ".lock"):
             _tls.depth = 1
             try:
                 return fn(*args, **kwargs)
             finally:
                 _tls.depth = 0
-                fcntl.flock(lock_file, fcntl.LOCK_UN)
     return wrapper
 
 
@@ -101,7 +99,7 @@ def _atomic_write(path, text):
     DB_DIR.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=DB_DIR, prefix=path.name + ".", suffix=".tmp")
     try:
-        with os.fdopen(fd, "w") as f:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
             f.flush()
             os.fsync(f.fileno())
@@ -118,7 +116,7 @@ def _read_json(path, default):
     if not path.exists():
         return default
     try:
-        return json.loads(path.read_text())
+        return json.loads(path.read_text(encoding="utf-8"))
     except ValueError as err:
         raise _corrupt(path, err) from err
 
@@ -203,7 +201,18 @@ def all_ats_companies():
 
 @_locked
 def get_ats_companies():
-    return [(r["platform"], r["slug"]) for r in _load("ats_companies")["rows"]]
+    return [(r["platform"], r["slug"]) for r in all_ats_companies() if r.get("enabled", True)]
+
+
+@_locked
+def set_board_enabled(platform, slug, enabled):
+    data = _load("ats_companies")
+    for row in data["rows"]:
+        if (row["platform"], row["slug"]) == (platform, slug):
+            row["enabled"] = enabled
+            _save("ats_companies", data)
+            return True
+    return False
 
 
 @_locked
@@ -218,6 +227,7 @@ def upsert_ats_companies(rows):
         return 0
     data = _load("ats_companies")
     seen = {(r["platform"], r["slug"]) for r in data["rows"]}
+    before = len(seen)
     for r in rows:
         key = (r.get("platform"), r.get("slug"))
         if key in seen:
@@ -225,7 +235,7 @@ def upsert_ats_companies(rows):
         seen.add(key)
         _new_row("ats_companies", r, {"verified_at": _now()}, data)
     _save("ats_companies", data)
-    return len(rows)
+    return len(seen) - before
 
 
 # --- Companies -------------------------------------------------------------
@@ -295,6 +305,47 @@ def companies_by_state(state, limit=200):
     rows = [r for r in _load("companies")["rows"]
             if r["outreach_state"] == state]
     return _sorted(rows, "first_seen")[:limit]
+
+
+@_locked
+def reserve_contact_retries(limit, max_retries, hours):
+    """Reserve eligible misses atomically so two runs cannot retry the same company."""
+    if limit <= 0 or max_retries <= 0:
+        return []
+    data = _load("companies")
+    now = datetime.fromisoformat(_now())
+    try:
+        cutoff = now - timedelta(hours=max(1, hours))
+    except OverflowError:
+        return []
+    existing = {r["company_id"] for r in _load("contacts")["rows"]}
+    existing.update(d.get("company_id") for d in _load("drafts")["rows"])
+    due = []
+    for row in data["rows"]:
+        if (row["outreach_state"] != "no_contact" or row["id"] in existing
+                or row.get("contact_retries", 0) >= max_retries):
+            continue
+        last = row.get("last_updated") or row["first_seen"]
+        if not last:
+            continue
+        try:
+            attempted = datetime.fromisoformat(last)
+            if attempted.tzinfo is None:
+                attempted = attempted.replace(tzinfo=timezone.utc)
+            if attempted <= cutoff:
+                due.append(row)
+        except ValueError:
+            continue
+    # Most recently missed companies first on an upgrade, then rotate retries.
+    due.sort(key=lambda r: r.get("last_updated") or "", reverse=True)
+    due.sort(key=lambda r: r.get("contact_retries", 0))
+    selected = due[:limit]
+    for row in selected:
+        row["contact_retries"] = row.get("contact_retries", 0) + 1
+        row["last_updated"] = now.isoformat()
+    if selected:
+        _save("companies", data)
+    return selected
 
 
 @_locked
@@ -391,15 +442,20 @@ def get_contact(contact_id):
 
 
 @_locked
-def insert_contacts(rows):
+def insert_contacts(rows, *, unique_addresses=False):
     if not rows:
         return []
     data = _load("contacts")
-    seen = {(r["company_id"], r["email"]) for r in data["rows"]
-            if r["email"] is not None}
+    def address_key(row):
+        email = row.get("email")
+        if unique_addresses and email:
+            return (None, email.strip().casefold())
+        return (row.get("company_id"), email)
+
+    seen = {address_key(r) for r in data["rows"] if r["email"] is not None}
     inserted = []
     for r in rows:
-        key = (r.get("company_id"), r.get("email"))
+        key = address_key(r)
         if key[1] is not None:
             if key in seen:
                 continue
@@ -545,22 +601,96 @@ class DailyCapReached(RuntimeError):
     """No remaining capacity, including deliveries awaiting confirmation."""
 
 
+# The first dashboard edit persists the original sender alongside new accounts.
+# This file stores only metadata. New passwords live in the OS keyring.
+def _senders():
+    saved = _read_json(DB_DIR / "senders.json", None)
+    if saved is None:
+        oauth = config.GOOGLE_CLIENT_ID and config.GOOGLE_CLIENT_SECRET and config.GOOGLE_REFRESH_TOKEN
+        if not oauth and not (config.SENDER_EMAIL and config.GMAIL_APP_PASSWORD):
+            return []
+        address = config.SENDER_EMAIL or "me"
+        return [{"id": "legacy-" + hashlib.sha256(address.lower().encode()).hexdigest()[:16],
+                 "email": address, "legacy": True, "cap": 500, "enabled": True}]
+    return saved
+
+
+def mailbox(address):
+    local, _, domain = address.strip().casefold().partition("@")
+    if domain in ("gmail.com", "googlemail.com"):
+        return local.partition("+")[0].replace(".", "") + "@gmail.com"
+    return address.strip().casefold()
+
+
+@_locked
+def change_sender(account_id, replacement):
+    """Add, change or remove an account. A removed ID must never be reused."""
+    rows = _senders()
+    old = next((r for r in rows if r["id"] == account_id), None)
+    if account_id and not old:
+        raise ValueError("Sender changed. Refresh Settings and try again.")
+    if replacement is None:
+        rows.remove(old)
+    else:
+        if any(mailbox(r["email"]) == mailbox(replacement["email"]) for r in rows if r is not old):
+            raise ValueError("This Gmail account is already listed. Edit its existing row.")
+        if old:
+            rows[rows.index(old)] = replacement
+        else:
+            rows.append(replacement)
+    _atomic_write(DB_DIR / "senders.json", json.dumps(rows))
+    return old
+
+
+def _sender_accounts(data, now):
+    """Count the last 24 hours per mailbox, even after removing and re-adding it."""
+    cutoff = (datetime.fromisoformat(now) - timedelta(hours=24)).isoformat()
+    usage = {}
+    for draft in _mine(data["rows"]):
+        status = draft["status"]
+        if status in ("sent", "bounced"):
+            if (draft.get("sent_at") or "") <= cutoff:
+                continue
+        elif status == "uncertain":
+            if (draft.get("claimed_at") or now) <= cutoff:
+                continue
+        elif status != "sending":
+            continue
+        key = mailbox(draft.get("sender_email") or config.SENDER_EMAIL or "me")
+        usage[key] = usage.get(key, 0) + 1
+    accounts = []
+    for row in _senders():
+        used = usage.get(mailbox(row["email"]), 0)
+        active = row["enabled"] and (not row["legacy"] or
+                                    row["email"] == (config.SENDER_EMAIL or "me"))
+        accounts.append({**row, "used": used, "remaining": max(0, row["cap"] - used) if active else 0})
+    return accounts
+
+
+@_locked
+def sender_accounts():
+    return _sender_accounts(_load("drafts"), _now())
+
+
 @contextmanager
 def delivery_lock(draft_id):
     """A process exit releases this lock even if the draft is still 'sending'.
     Never hold the database lock over a network call."""
     DB_DIR.mkdir(parents=True, exist_ok=True)
-    with open(DB_DIR / f".delivery-{int(draft_id)}", "a+") as handle:
-        try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            yield False
-        else:
-            yield True
+    lock = FileLock(DB_DIR / f".delivery-{int(draft_id)}")
+    try:
+        lock.acquire(timeout=0)
+    except Timeout:
+        yield False
+        return
+    try:
+        yield True
+    finally:
+        lock.release()
 
 
 @_locked
-def claim_draft_for_send(draft_id):
+def claim_draft_for_send(draft_id, sender_ids=None):
     """Claim a draft and reserve its daily slot in one cross-process transaction."""
     data = _load("drafts")
     row = _find_mine(data, draft_id)
@@ -571,6 +701,13 @@ def claim_draft_for_send(draft_id):
     used = _used_slots(data, now[:10], include_pending=True)
     if used >= cap:
         raise DailyCapReached(f"Daily cap reached ({used}/{cap} sent or reserved today).")
+    accounts = {a["id"]: a for a in _sender_accounts(data, now)}
+    if accounts or sender_ids is not None or (DB_DIR / "senders.json").exists():
+        order = sender_ids if sender_ids is not None else accounts
+        account = next((accounts[i] for i in order if i in accounts and accounts[i]["remaining"]), None)
+        if not account:
+            raise DailyCapReached("Daily cap reached or no confirmed sender is available.")
+        row.update(sender_id=account["id"], sender_email=account["email"])
     row.update(status="sending", claimed_at=now)
     _save("drafts", data)
     return row
@@ -584,8 +721,15 @@ def delivery_allowed(draft_id):
     row = _find_mine(data, draft_id)
     if row is None or row["status"] != "sending":
         return False
-    used = _used_slots(data, _now()[:10], include_pending=True)
-    if used > get_settings()["daily_send_cap"]:
+    now = _now()
+    used = _used_slots(data, now[:10], include_pending=True)
+    allowed = used <= get_settings()["daily_send_cap"]
+    if row.get("sender_id"):
+        allowed = allowed and any(
+            a["id"] == row["sender_id"] and a["enabled"] and a["used"] <= a["cap"]
+            and (not a["legacy"] or a["email"] == (config.SENDER_EMAIL or "me"))
+            for a in _sender_accounts(data, now))
+    if not allowed:
         row.update(status="approved", error="Daily cap changed. Left approved.")
         _save("drafts", data)
         return False
@@ -627,8 +771,11 @@ def _queue_rows():
             "draft_id": d["id"], "subject": d["subject"], "body": d["body"],
             "status": d["status"], "created_at": d["created_at"],
             "error": d["error"],
+            "sender_email": d.get("sender_email"),
+            "job_source": j.get("source"),
             "contact_name": c["full_name"], "contact_title": c["title"],
             "contact_email": c["email"], "persona": c["persona"],
+            "email_source": c.get("email_source"),
             "verified": c["verified"], "linkedin_url": c["linkedin_url"],
             "company_name": co["name"], "company_domain": co["domain"],
             "job_title": j.get("title"), "job_url": j.get("url"),
@@ -777,3 +924,23 @@ def save_settings(patch):
         from app import profiles
         profiles.validate_staged_cv(patch["cv_file"])
     _atomic_write(DB_DIR / "settings.json", json.dumps(merged))
+
+
+@_locked
+def save_schedule(hours, mode):
+    if hours not in (0, 6, 12, 24) or mode not in ("search", "enrich", "draft"):
+        raise ValueError("Choose a valid search interval and action.")
+    due = datetime.fromisoformat(_now()) + timedelta(hours=hours)
+    save_settings({"schedule_hours": hours, "schedule_mode": mode,
+                   "next_search": due.isoformat() if hours else ""})
+
+
+@_locked
+def reserve_search():
+    """Claim one due search across restarts or processes. Never replay a backlog."""
+    settings = get_settings()
+    due = settings.get("next_search")
+    if not settings.get("schedule_hours") or not due or due > _now():
+        return None
+    save_schedule(settings["schedule_hours"], settings["schedule_mode"])
+    return settings

@@ -42,7 +42,7 @@ def get_value(path, key):
     path = Path(path)
     if not path.exists():
         return ""
-    return parse_env_text(path.read_text()).get(key, "")
+    return parse_env_text(path.read_text(encoding="utf-8")).get(key, "")
 
 
 def set_value(path, key, value):
@@ -53,10 +53,10 @@ def set_value(path, key, value):
 
     path = Path(path)
     if path.exists():
-        text = path.read_text()
+        text = path.read_text(encoding="utf-8")
     else:
         example = path.with_name(".env.example")
-        text = example.read_text() if example.exists() else ""
+        text = example.read_text(encoding="utf-8") if example.exists() else ""
 
     lines = text.splitlines(keepends=True)
     for i, line in enumerate(lines):
@@ -73,7 +73,7 @@ def set_value(path, key, value):
     # can't leave .env half-written.
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".env.", suffix=".tmp")
     try:
-        with os.fdopen(fd, "w") as f:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write("".join(lines))
         os.chmod(tmp, 0o600)  # it holds secrets, whatever it was before
         os.replace(tmp, path)

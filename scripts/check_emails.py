@@ -5,9 +5,8 @@
     python3 scripts/check_emails.py --apply   # make the changes
 
 New contacts are checked as they're found and every send is re-checked
-(app/mailcheck.py); this is for contacts stored before that existed. Costs
-about 1 enrich.so credit per address (nothing for a 'risky' answer), plus a
-few more per replacement search.
+(app/mailcheck.py); this is for contacts stored before that existed. Each
+check and replacement search may use credits from the selected providers.
 
 For each address that won't take mail:
   * already sent to  -> if the mailbox doesn't exist, those drafts become

@@ -31,12 +31,12 @@ def _bashes():
     return found
 
 
-BASHES = _bashes()
+BASHES = [] if os.name == "nt" else _bashes()
 
 
 SECRET_KEYS = ("SUPABASE_URL", "SUPABASE_SECRET_KEY", "SUPABASE_SERVICE_KEY",
                "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "DEEPSEEK_API_KEY", "ENRICH_API_KEY",
-               "PROSPEO_API_KEY", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET",
+               "PROSPEO_API_KEY", "HUNTER_API_KEY", "BOUNCER_API_KEY", "APOLLO_API_KEY", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET",
                "GOOGLE_REFRESH_TOKEN", "SENDER_EMAIL", "GMAIL_APP_PASSWORD")
 
 
@@ -62,6 +62,7 @@ def test_syntax(bash, script):
 
 
 @pytest.mark.parametrize("script", ["setup.sh", "start.sh"])
+@pytest.mark.skipif(os.name == "nt", reason="Unix executable bit")
 def test_scripts_are_executable(script):
     assert os.access(ROOT / script, os.X_OK)
 
@@ -120,6 +121,17 @@ def test_storage_needs_no_input_or_remote_access(bash, tmp_path):
         stdin=subprocess.DEVNULL)
     assert result.returncode == 0
     assert "data/db" in result.stdout and "private" not in result.stdout
+
+
+@pytest.mark.parametrize("bash", BASHES)
+def test_optional_apollo_key_saved_once_without_echo(bash, tmp_path):
+    env = _clean_env(tmp_path)
+    first = _sourced(bash, "step_contacts", env=env, input="test-enrich\ntest-apollo\n\n")
+    assert first.returncode == 0
+    assert envfile.get_value(tmp_path / ".env", "APOLLO_API_KEY") == "test-apollo"
+    again = _sourced(bash, "step_contacts", env=env, stdin=subprocess.DEVNULL)
+    assert again.returncode == 0 and "Apollo (optional): set." in again.stdout
+    assert "test-apollo" not in first.stdout + first.stderr + again.stdout + again.stderr
 
 
 @pytest.mark.skipif(not shutil.which("shellcheck"), reason="shellcheck not installed")

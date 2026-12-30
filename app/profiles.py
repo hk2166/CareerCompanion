@@ -202,7 +202,7 @@ def stage_cv(raw, filename):
                 old.unlink(missing_ok=True)
         except FileNotFoundError:
             continue
-    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as f:
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600), "wb") as f:
         f.write(raw)
         f.flush()
         os.fsync(f.fileno())

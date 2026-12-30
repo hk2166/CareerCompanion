@@ -2,8 +2,21 @@
 {% set active = 'home' %}
 {% block body %}
 
-<h1>Dashboard</h1>
-<p class="sub">Fetch jobs, find CEO / CTO / HR contacts, let the AI draft, then review before anything sends.</p>
+<section class="hero">
+  <div>
+    <div class="eyebrow"><i class="{{ 'live' if run_state.running }}"></i>{{ 'Search running' if run_state.running else 'Local workspace' }}</div>
+    <h1>Dashboard</h1>
+    <p>Find openings, check contacts and review your drafts.</p>
+    <a class="btn" href="/drafts">Review queue <span aria-hidden="true">↗</span></a>
+    <a class="jump" href="#search">Start a search ↓</a>
+  </div>
+  <svg class="route" viewBox="0 0 430 190" fill="none" aria-hidden="true">
+    <g stroke="#acaaff" opacity=".32"><circle cx="315" cy="92" r="65"/><circle cx="315" cy="92" r="94"/><circle cx="315" cy="92" r="133"/></g>
+    <path id="trail" d="M8 166C64 166 186 98 140 70S82 172 194 145Q245 135 301 86" stroke="#97f3d3" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="5 9"/>
+    <g fill="#adffdf"><circle cx="8" cy="166" r="5"/><path d="M217 24l3 10 10 3-10 3-3 10-3-10-10-3 10-3zM383 127l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></g>
+    <g class="fly"><path fill="#f4f3ff" d="M252 69L380 26 336 144 309 96z"/><path fill="#aaa2ff" d="M380 26L309 96 299 130 290 85z"/><path fill="#7362dc" d="M299 130L309 96 318 112z"/></g>
+  </svg>
+</section>
 
 {% if not profile_set %}
 <div class="banner bad">
@@ -26,26 +39,34 @@
 {% if not gmail_configured %}
 <div class="banner bad">
   Gmail not connected. You can still fetch, enrich, and draft.
-  Run <code>./setup.sh</code> to connect Gmail.
+  <a href="/settings#senders">Add a Gmail account</a>
 </div>
 {% else %}
-<form method="post" action="/gmail/check" class="row banner {{ 'ok' if gmail_check and gmail_check[0] else ('bad' if gmail_check else 'warn') }}">
+<div class="banner row" style="background:var(--panel);border:1px solid var(--border);justify-content:space-between">
+  <div class="row">
+    {% for a in accounts %}
+    <span class="tag {{ 'ok' if a.remaining else 'warn' }}">{{ a.email }} &middot; {% if a.enabled %}{{ a.remaining }} of {{ a.cap }} available{% else %}Paused{% endif %}</span>
+    {% endfor %}
+    <a href="/settings#senders">Manage senders</a>
+  </div>
+  {% if has_legacy and accounts|length == 1 %}
+  <form method="post" action="/gmail/check" class="row">
   {% if gmail_check %}
     <span>{{ 'Gmail connected as' if gmail_check[0] else 'Gmail check failed.' }} {{ gmail_check[1] }}</span>
-  {% else %}
-    <span>Gmail is configured. You can test the connection without sending mail.</span>
   {% endif %}
   <button type="submit" class="ghost">Check Gmail connection</button>
-</form>
+  </form>
+  {% endif %}
+</div>
 {% endif %}
 
-<div class="grid">
-  <div class="card"><div class="n">{{ pending }}</div><div class="l">Awaiting review</div></div>
-  <div class="card"><div class="n">{{ approved }}</div><div class="l">Approved, not sent</div></div>
-  <div class="card"><div class="n">{{ sent }}</div><div class="l">Sent all time</div></div>
-  <div class="card"><div class="n">{{ sent_today }} / {{ daily_cap }}</div><div class="l">Sent today</div></div>
-  <div class="card"><div class="n">{{ bad_address }}</div><div class="l">Bad address (blocked / bounced)</div></div>
-  <div class="card"><div class="n">{{ failed }}</div><div class="l">Failed</div></div>
+<div class="grid metrics">
+  <a class="card" href="/drafts?status_filter=pending_review"><div class="n">{{ pending }}</div><div class="l">Awaiting review</div></a>
+  <a class="card" href="/drafts?status_filter=approved"><div class="n">{{ approved }}</div><div class="l">Approved, not sent</div></a>
+  <a class="card" href="/drafts?status_filter=sent"><div class="n">{{ sent }}</div><div class="l">Sent all time</div></a>
+  <div class="card"><div class="n">{{ sent_today }} / {{ daily_cap }}</div><div class="l">Sent today</div><progress aria-label="Daily send limit used" value="{{ sent_today }}" max="{{ [1,daily_cap,sent_today]|max }}"></progress></div>
+  <div class="card"><div class="n">{{ bad_address }}</div><div class="l">Blocked or bounced</div></div>
+  <a class="card" href="/drafts?status_filter=failed"><div class="n">{{ failed }}</div><div class="l">Failed</div></a>
 </div>
 
 <div class="row" style="margin-top:14px">
@@ -53,11 +74,19 @@
   <a class="btn ghost" href="/export/csv">Export CSV (all companies + contacts)</a>
 </div>
 
-<h2>Run the pipeline</h2>
+<h2 id="search">Run the pipeline</h2>
+{% if not verifier %}<div class="banner warn">Sending needs an address verifier. <a href="/settings#providers">Choose a provider</a></div>{% endif %}
 <div class="panel">
-  <form method="post" action="/run" class="row">
+  <div class="row" style="margin-bottom:16px">
+    {% if limits.schedule_hours %}
+      <span class="tag ok">Every {{ limits.schedule_hours }} hours</span>
+      <span>{{ {'search':'Search only','enrich':'Search and enrich','draft':'Search, enrich and draft'}[limits.schedule_mode] }} &middot; Next {{ limits.next_search[:16].replace('T',' ') }} UTC</span>
+    {% else %}<span class="muted">Scheduled searches are off</span>{% endif %}
+    <a href="/settings#schedule">Edit schedule</a> &middot; <a href="/settings#sources">Job sources</a>
+  </div>
+  <form method="post" action="/run" class="row search-controls">
     <label style="margin:0">
-      New companies to enrich
+      Companies to enrich
       <input type="number" name="company_limit" value="{{ limits.company_limit }}" min="0" step="1" required
              style="width:90px; margin-left:8px">
     </label>
@@ -71,9 +100,21 @@
       {% if run_state.running %}Running...{% else %}Run now{% endif %}
     </button>
   </form>
+  {% if apollo_configured %}
+  <p style="font-size:13px; margin:12px 0 0">
+    {% if limits.max_apollo_per_run %}
+      <strong>Apollo first</strong> &middot; Up to {{ limits.max_apollo_per_run }} people per run.
+      Other providers can fill remaining roles.
+    {% else %}
+      <strong>Apollo paused</strong> &middot; Other contact sources remain available.
+    {% endif %}
+    <a href="/settings#max_apollo_per_run">Edit Apollo limit</a>
+  </p>
+  {% endif %}
   <p class="muted" style="font-size:13px; margin:12px 0 0">
+    New companies go first. Up to {{ limits.contact_retry_limit }} remaining slots can retry earlier misses.
     Up to {{ limits.max_contacts_per_company }} contacts per company and {{ limits.max_drafts_per_run }} drafts per run.
-    {{ model }} can retry each flagged draft up to {{ limits.max_draft_retries }} times.
+    {{ model }} can retry each flagged draft up to {{ limits.max_draft_retries }} {{ 'time' if limits.max_draft_retries == 1 else 'times' }}.
     <a href="/settings#limits">Edit limits</a>. Changing the company count here only affects this run.
     Contact lookup, address checks and AI drafting may spend credits.
     Nothing is emailed by this button.
@@ -105,16 +146,66 @@
   <p class="muted">Request counts cover pipeline activity. Provider billing and internal retries may differ.</p>
   <table>
     <tr><th>Started</th><th>Status</th><th>Fetched</th><th>Matched</th>
-        <th>New cos.</th><th>Contacts</th><th>Drafts</th><th>AI calls</th><th>Draft retries</th><th>Address checks</th></tr>
+        <th>New cos.</th><th>Contacts</th><th>Drafts</th><th>AI calls</th><th>Draft retries</th><th>Address checks</th>
+        <th title="People submitted for enrichment, including unsuccessful lookups">Apollo lookups</th></tr>
     {% for r in runs %}
+    {% set failures = r.get('source_stats', {}).values() | selectattr('error') | list %}
+    {% set provider_issues = r.get('provider_stats', {}).values() | selectattr('errors') | list %}
+    {% set warnings = failures or provider_issues or r.get('apollo_error') %}
     <tr>
       <td class="muted">{{ r.started_at[:16].replace('T',' ') if r.started_at }}</td>
-      <td><span class="tag {{ 'ok' if r.status=='done' else ('bad' if r.status=='failed' else 'warn') }}">{{ r.status }}</span></td>
+      <td><span class="tag {{ 'ok' if r.status=='done' and not warnings else ('bad' if r.status=='failed' else 'warn') }}">{{ r.status }}{% if r.status=='done' and warnings %} · warnings{% endif %}</span></td>
       <td>{{ r.jobs_fetched }}</td><td>{{ r.jobs_matched }}</td>
       <td>{{ r.companies_new }}</td><td>{{ r.contacts_found }}</td><td>{{ r.drafts_created }}</td>
       <td>{{ r.get("ai_calls", "–") }}</td><td>{{ r.get("draft_retries", "–") }}</td>
       <td>{{ r.get("address_requests", "–") }}</td>
+      <td>{{ r.get("apollo_people", "–") }}</td>
     </tr>
+    {% if r.get('source_stats') or r.get('provider_stats') %}
+    <tr>
+      <td colspan="11" class="run-detail">
+        {% if r.get('apollo_error') %}
+          <p class="banner warn">Apollo paused for this run · {{ r.apollo_error }}. Other configured services continued. <a href="/settings#providers">Contact providers</a></p>
+        {% endif %}
+        <details>
+          <summary>Sources and providers · {{ failures|length }} source issues · {{ provider_issues|length }} provider issues · {{ r.get('contact_retries', 0) }} companies retried</summary>
+          {% if r.get("provider_stats") %}
+          <p class="muted">The success rate counts completed requests, including searches with no matches. Verification results include invalid addresses.</p>
+          <div class="service-grid">
+          {% for name, stats in r.provider_stats | dictsort %}
+            <div class="service">
+              <strong>{{ name }}</strong>
+              <div class="row">
+                <progress value="{{ stats.successful }}" max="{{ stats.requests }}" aria-label="{{ name }} success rate"></progress>
+                <span>{{ (100 * stats.successful / stats.requests) | round | int }}% · {{ stats.successful }}/{{ stats.requests }}</span>
+              </div>
+              {% for reason, n in stats.errors.items() %}<small>{{ reason }} ({{ n }})</small>{% endfor %}
+            </div>
+          {% endfor %}
+          </div>
+          {% endif %}
+          {% if r.get('contact_sources') %}
+            <p class="row"><strong>New contacts</strong>
+            {% for name, n in r.contact_sources | dictsort %}<span class="tag">{{ contact_labels.get(name, name) }} · {{ n }}</span>{% endfor %}</p>
+          {% endif %}
+          <div class="service-grid">
+          {% for name, stats in r.get('source_stats', {}).items() | sort %}
+            <div class="service">
+              <strong>{{ name }}</strong>
+              {% if stats.get('paused') %}<span class="muted">Paused</span>
+              {% elif stats.get('unconfigured') %}<span class="muted">No feeds configured</span>
+              {% else %}
+                <span>{{ stats.postings }} postings</span>
+                {% if stats.retries %}<small>{{ stats.retries }} retry attempts</small>{% endif %}
+                {% if stats.error %}<small class="tag warn">{{ stats.error }}</small>{% endif %}
+              {% endif %}
+            </div>
+          {% endfor %}
+          </div>
+        </details>
+      </td>
+    </tr>
+    {% endif %}
     {% endfor %}
   </table>
   {% else %}
@@ -133,10 +224,16 @@ async function poll() {
     document.getElementById('runlog').textContent = (s.log || []).join('\n');
     document.getElementById('runstate').textContent =
       s.running ? 'running...' : (s.error ? 'failed: ' + s.error : 'idle');
-    if (s.running) setTimeout(poll, 2000);
-    else if (window._wasRunning) location.reload();
+    const live = document.querySelector('.hero .eyebrow');
+    if (s.running && !window._wasRunning) {
+      live.querySelector('i').classList.add('live');
+      live.lastChild.textContent = 'Search running';
+      document.querySelector('.search-controls button').disabled = true;
+    }
+    if (!s.running && window._wasRunning) location.reload();
     window._wasRunning = s.running;
   } catch (e) { /* transient, retry on next tick */ }
+  finally { setTimeout(poll, window._wasRunning ? 2000 : 30000); }
 }
 poll();
 </script>

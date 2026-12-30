@@ -35,6 +35,16 @@ def test_rows_cover_every_company(monkeypatch):
     assert rows[1]["Contact Email"] == ""
 
 
+def test_unverified_provider_contacts_are_distinct_from_guesses(monkeypatch):
+    _fake_store(monkeypatch)
+    monkeypatch.setattr(store, "all_contacts", lambda: [
+        {"company_id": 1, "email": "jo@acme.com", "email_source": "apollo"},
+        {"company_id": 1, "email": "jobs@acme.com", "email_source": "guessed"},
+    ])
+    assert [(r["Email Source"], r["Verified?"]) for r in export.build_rows()] == [
+        ("Apollo", "No"), ("Guessed inbox", "No"), ("", "")]
+
+
 def test_export_route_downloads_csv(monkeypatch):
     _fake_store(monkeypatch)
     r = TestClient(main.app).get("/export/csv")

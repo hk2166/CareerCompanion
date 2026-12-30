@@ -76,28 +76,28 @@ def outgoing_problems(draft):
         known_urls=known_urls, phone=phone)
 
 
-def send_single(draft_id):
+def send_single(draft_id, account_id=None):
     """Single send from the dashboard. Honours the daily cap so the per-draft
     Send button can't be used to blow past the limit the batch send respects.
     Returns (ok, detail)."""
     settings = store.get_settings()
-    daily_cap = int(settings.get("daily_send_cap", 15))
+    daily_cap = int(settings.get("daily_send_cap", 500))
     already_sent = store.sent_today_count()
     if already_sent >= daily_cap:
         return False, (f"daily cap reached ({already_sent}/{daily_cap} sent today). "
                        f"Raise it in Settings to send more.")
-    return send_draft(draft_id)
+    return send_draft(draft_id, sender_ids=[account_id] if account_id else None)
 
 
-def send_draft(draft_id, *, batch_position=None):
+def send_draft(draft_id, *, batch_position=None, sender_ids=None):
     """Serialize just this draft until the delivery result is persisted."""
     with store.delivery_lock(draft_id) as acquired:
         if not acquired:
             return False, "This draft is already being sent."
-        return _send_locked(draft_id, batch_position)
+        return _send_locked(draft_id, batch_position, sender_ids)
 
 
-def _send_locked(draft_id, batch_position):
+def _send_locked(draft_id, batch_position, sender_ids):
     draft = store.get_draft(draft_id)
     if not draft:
         return False, "draft not found"
@@ -116,7 +116,8 @@ def _send_locked(draft_id, batch_position):
         return False, "blocked before send: " + "; ".join(problems)
 
     try:
-        claimed = store.claim_draft_for_send(draft_id)
+        claimed = (store.claim_draft_for_send(draft_id) if sender_ids is None
+                   else store.claim_draft_for_send(draft_id, sender_ids))
     except store.DailyCapReached as exc:
         return False, str(exc)
     if not claimed:
@@ -169,6 +170,7 @@ def _send_locked(draft_id, batch_position):
         return False, "Daily cap reached or the draft is no longer available."
     try:
         message_id = gmail_client.send_email(
+            account_id=draft.get("sender_id"),
             to=contact["email"],
             subject=draft["subject"],
             body=draft["body"],
@@ -177,6 +179,9 @@ def _send_locked(draft_id, batch_position):
     except gmail_client.DailyLimitReached:
         store.update_draft(draft_id, {"status": "approved"})
         return False, DAILY_LIMIT_DETAIL
+    except gmail_client.SenderUnavailable as e:
+        store.update_draft(draft_id, {"status": "approved"})
+        return False, f"Sender unavailable. {e}"
     except gmail_client.DeliveryRejected as e:
         store.update_draft(draft_id, {"status": "failed", "error": str(e)[:500]})
         return False, str(e)
@@ -200,17 +205,26 @@ def _batch_cap(settings):
     return settings.get("max_sends_per_run", config.MAX_SENDS_PER_RUN)
 
 
-def batch_plan(settings, approved, limit=None):
+def batch_plan(settings, approved, limit=None, sender_ids=None):
     """Shared preview and execution budget. The store rechecks every claim."""
     batch = _batch_cap(settings)
     daily = settings["daily_send_cap"]
     used = store.used_today_count()
     remaining = max(0, daily - used)
+    accounts = store.sender_accounts()
+    selected = [a for a in accounts if a["remaining"] and
+                (sender_ids is None or a["id"] in sender_ids)]
+    capacity = sum(a["remaining"] for a in selected)
+    constrained = bool(accounts) or sender_ids is not None
+    if constrained:
+        remaining = min(remaining, capacity)
     count = min(approved, remaining, batch)
     if limit is not None:
         count = min(count, max(0, limit))
     if not daily:
         reason = "Sending paused. The daily cap is zero."
+    elif constrained and not capacity:
+        reason = "No enabled sender has capacity. Check accounts in Settings."
     elif not remaining:
         reason = "Daily cap reached. All slots are used or reserved."
     elif not batch:
@@ -223,7 +237,8 @@ def batch_plan(settings, approved, limit=None):
         reason = "Limited by the batch size in Settings."
     else:
         reason = "Limited to the count confirmed on the review page."
-    return {"count": count, "approved": approved, "remaining": remaining, "used": used, "reason": reason}
+    return {"count": count, "approved": approved, "remaining": remaining, "used": used,
+            "accounts": accounts, "selected": selected, "capacity": capacity, "reason": reason}
 
 
 def _wait_between_attempts(settings, position):
@@ -241,7 +256,7 @@ def _wait_between_attempts(settings, position):
     return ""
 
 
-def send_approved_batch(limit=None, log=None, progress=None):
+def send_approved_batch(limit=None, log=None, progress=None, sender_ids=None):
     """Attempt at most one batch. Never expand a batch after confirmation."""
     _log = log or (lambda m: None)
     if not _batch_lock.acquire(blocking=False):
@@ -250,12 +265,13 @@ def send_approved_batch(limit=None, log=None, progress=None):
     try:
         settings = {**config.limit_defaults(), **store.get_settings()}
         total = store.count_drafts_by_status().get("approved", 0)
-        plan = batch_plan(settings, total, limit)
+        plan = batch_plan(settings, total, limit, sender_ids)
         if not plan["count"]:
             return {"sent": 0, "failed": 0, "skipped_cap": bool(plan["reason"]),
                     "detail": plan["reason"] or "No approved drafts to send."}
 
         approved = store.draft_queue(status="approved", limit=plan["count"])
+        rotation = [a["id"] for a in plan["selected"]]
         sent = failed = 0
         errors = []
         stopped = ""
@@ -270,11 +286,18 @@ def send_approved_batch(limit=None, log=None, progress=None):
                 stopped = _wait_between_attempts(current, position)
                 if stopped:
                     break
-            ok, detail = send_draft(row["draft_id"], batch_position=position)
+            ok, detail = send_draft(row["draft_id"], batch_position=position,
+                                    sender_ids=rotation or None)
+            if rotation:
+                # Advance past the actual sender, including when a full or paused
+                # account had to be skipped during the atomic reservation.
+                actual = (store.get_draft(row["draft_id"]) or {}).get("sender_id")
+                next_index = rotation.index(actual) + 1 if actual in rotation else 1
+                rotation = rotation[next_index:] + rotation[:next_index]
             if ok:
                 sent += 1
                 _log(f"  sent -> {row.get('contact_email')}")
-            elif (detail.startswith(("Daily cap reached", "Delivery uncertain"))
+            elif (detail.startswith(("Daily cap reached", "Delivery uncertain", "Sender unavailable"))
                   or detail in (DAILY_LIMIT_DETAIL, NO_RESUME_DETAIL, BATCH_STOP)):
                 stopped = detail
                 _log(detail)

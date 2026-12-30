@@ -10,9 +10,15 @@ venv/
 data/
 .setup-backup/
 /profile/
+/resume_assets/
 /clientscout/leads/
 .pytest_cache/
 .jobscan_seen.json
 jobs_report.html
 jobs.csv
 *.zip
+node_modules/
+dist/
+promo/out/
+.env.*
+!.env.example

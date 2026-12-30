@@ -1,1 +1,26 @@
 company_name,platform,slug
+Stripe,greenhouse,stripe
+Cloudflare,greenhouse,cloudflare
+Databricks,greenhouse,databricks
+GitLab,greenhouse,gitlab
+Figma,greenhouse,figma
+MongoDB,greenhouse,mongodb
+Elastic,greenhouse,elastic
+Twilio,greenhouse,twilio
+Reddit,greenhouse,reddit
+Canonical,greenhouse,canonical
+Groww,greenhouse,groww
+Coinbase,greenhouse,coinbase
+Airbnb,greenhouse,airbnb
+Grafana Labs,greenhouse,grafanalabs
+OpenAI,ashby,openai
+Perplexity,ashby,perplexity
+Ramp,ashby,ramp
+Replit,ashby,replit
+Notion,ashby,notion
+Linear,ashby,linear
+PostHog,ashby,posthog
+DeepL,ashby,deepl
+Deepgram,ashby,deepgram
+ElevenLabs,ashby,elevenlabs
+Ashby,ashby,ashby

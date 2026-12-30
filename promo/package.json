@@ -1,0 +1,14 @@
+{
+  "name": "careercompanion-launch",
+  "private": true,
+  "scripts": {
+    "studio": "remotion studio index.jsx",
+    "render": "remotion render index.jsx Launch out/CareerCompanion.mp4 --concurrency=3"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.552",
+    "remotion": "4.0.552",
+    "react": "19.2.4",
+    "react-dom": "19.2.4"
+  }
+}

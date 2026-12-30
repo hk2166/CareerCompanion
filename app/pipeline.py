@@ -9,7 +9,7 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextvars import copy_context
 
-from app import config, store, enrich, drafter, profiles, starter, usage
+from app import apollo, config, store, enrich, drafter, profiles, starter, usage
 from scraper.fetch import fetch_all, filter_postings
 
 
@@ -30,6 +30,7 @@ def _run(do_enrich, do_draft, company_limit, log, counts):
     if company_limit is None:
         company_limit = settings["company_limit"]
     contacts_limit = settings["max_contacts_per_company"]
+    apollo_client = apollo.Client(settings["max_apollo_per_run"] if do_enrich and company_limit and contacts_limit else 0)
     draft_limit = settings["max_drafts_per_run"]
     lines = []
 
@@ -53,14 +54,20 @@ def _run(do_enrich, do_draft, company_limit, log, counts):
         except Exception as e:  # a bad starter file must not fail the run
             _log(f"Could not load starter job boards: {e}")
         _log("Fetching from all sources...")
-        ats = store.get_ats_companies()
+        boards = [b for b in store.all_ats_companies() if b.get("enabled", True)][:settings["ats_limit"]]
+        ats = [(b["platform"], b["slug"]) for b in boards]
+        board_names = {f"{b['platform']}/{b['slug']}": b["company_name"] for b in boards if b["company_name"]}
         source_limits = {name: settings[f"{name}_limit"] for name in
-                         ("themuse", "arbeitnow", "himalayas", "jobicy", "hackernews")}
-        raw = fetch_all(ats, log=_log, source_limits=source_limits)
+                         ("pythonjobs", "golangprojects", "fossjobs",
+                          "themuse", "arbeitnow", "himalayas", "jobicy", "hackernews",
+                          "remotejobs", "remotefirst", "simplify_internships", "simplify_grads")}
+        summary["source_stats"] = {}
+        raw = fetch_all(ats, log=_log, source_limits=source_limits,
+                        source_stats=summary["source_stats"], board_names=board_names)
         summary["jobs_fetched"] = len(raw)
         _log(f"Total postings fetched: {len(raw)}")
 
-        matched = filter_postings(raw, location_mode=config.LOCATION_MODE,
+        matched = filter_postings(raw, location_mode=settings.get("location_mode", config.LOCATION_MODE),
                                   max_years=settings["max_years_experience"])
         summary["jobs_matched"] = len(matched)
         by_track = {}
@@ -100,12 +107,26 @@ def _run(do_enrich, do_draft, company_limit, log, counts):
             _log("Contact lookup paused by company or contact limit in Settings.")
         elif do_enrich:
             pending = store.companies_by_state("new", limit=company_limit)
+            retries = store.reserve_contact_retries(
+                min(settings["contact_retry_limit"], company_limit - len(pending)),
+                settings["max_contact_retries"], settings["contact_retry_hours"])
+            summary["contact_retries"] = len(retries)
+            if retries:
+                _log(f"Retrying {len(retries)} previously unmatched companies within the run limit.")
+                pending.extend(retries)
             if pending:
                 _log(f"Enriching {len(pending)} companies (CEO / CTO / HR)...")
-                found = _enrich_companies(pending, _log, contacts_limit)
+                found = _enrich_companies(pending, _log, contacts_limit, apollo_client)
                 summary["contacts_found"] = found
             else:
                 _log("No companies awaiting enrichment.")
+
+        summary["apollo_error"] = apollo_client.error
+        summary.update(apollo_searches=apollo_client.searches,
+                       apollo_people=apollo_client.requested)
+        if apollo_client.searches:
+            _log(f"Apollo company searches: {apollo_client.searches}. "
+                 f"People submitted for enrichment: {apollo_client.requested}/{apollo_client.max_people}.")
 
         # ── 4. Draft ─────────────────────────────────────────────────────
         # Each posting is drafted from the resume track that fits it (see
@@ -140,11 +161,12 @@ def _run(do_enrich, do_draft, company_limit, log, counts):
     except Exception as e:
         _log(f"FAILED: {e}")
         _log(traceback.format_exc()[-2000:])
-        store.finish_run(run["id"], status="failed", log="\n".join(lines)[-8000:])
+        store.finish_run(run["id"], status="failed", log="\n".join(lines)[-8000:],
+                         apollo_searches=apollo_client.searches, apollo_people=apollo_client.requested)
         raise
 
 
-def _enrich_companies(companies, log, contacts_limit):
+def _enrich_companies(companies, log, contacts_limit, apollo_client):
     """Domain + contact discovery, parallelized across companies."""
     total_contacts = 0
     jobs = store.latest_jobs(c["id"] for c in companies)
@@ -155,12 +177,18 @@ def _enrich_companies(companies, log, contacts_limit):
         domain, method = enrich.find_domain(company["name"], posting_email)
         if not domain:
             return company, None, method, []
-        contacts = enrich.find_contacts(company["name"], domain, limit=contacts_limit)
+        contacts = enrich.find_contacts(company["name"], domain, limit=contacts_limit,
+                                        apollo_client=apollo_client)
         return company, domain, method, contacts
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         futures = {pool.submit(copy_context().run, work, c): c for c in companies}
+        reported_error = False
         for i, fut in enumerate(as_completed(futures), 1):
+            if apollo_client.error and not reported_error:
+                log(f"Apollo stopped for this run at {apollo_client.error}. "
+                    "Continuing with the other contact sources.")
+                reported_error = True
             company = futures[fut]
             try:
                 company, domain, method, contacts = fut.result()
@@ -178,15 +206,21 @@ def _enrich_companies(companies, log, contacts_limit):
             store.upsert_company(company["name"], domain=domain, domain_method=method)
 
             rows = [{**c, "company_id": company["id"]} for c in contacts]
-            inserted = store.insert_contacts(rows)
+            inserted = store.insert_contacts(rows, unique_addresses=True)
             total_contacts += len(inserted)
-            store.set_company_state(
-                company["id"], "enriched" if rows else "no_contact",
-                notes=None if rows else "no address there takes mail")
+            for contact in inserted:
+                usage.contact_found(contact.get("email_source") or "unknown")
+            notes = "" if rows else "no eligible contacts found"
+            if rows and not inserted:
+                notes = "addresses already saved"
+            store.set_company_state(company["id"], "enriched" if rows else "no_contact", notes=notes)
 
             named = sum(1 for c in contacts if c["full_name"])
-            log(f"  [{i}] OK {company['name']} -> {domain} "
-                f"({len(rows)} contacts, {named} named)")
+            from_apollo = sum(1 for c in contacts if c.get("email_source") == "apollo")
+            detail = f", {from_apollo} via Apollo" if from_apollo else ""
+            outcome = "OK" if rows else "No contacts"
+            log(f"  [{i}] {outcome} {company['name']} -> {domain} "
+                f"({len(rows)} contacts, {named} named{detail})")
 
     return total_contacts
 

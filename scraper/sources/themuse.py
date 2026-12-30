@@ -3,11 +3,8 @@ from scraper.sources.util import safe_get
 
 SOURCE_NAME = "themuse"
 
-# Public, documented, no-key API (https://www.themuse.com/developers/api/v2).
-# The level filter is the killer feature here: it serves Entry Level and
-# Internship roles pre-filtered, which is exactly this tool's mission.
-# Confirmed live: level="Entry Level" returns e.g. "New Graduate Engineer,
-# Software" at SpaceX. Our own filter.py still runs on top.
+# This public endpoint may return an access error. Stop on the first failure
+# rather than issuing the remaining category requests to the same endpoint.
 API_URL = "https://www.themuse.com/api/public/jobs"
 
 CATEGORIES = ["Software Engineering", "Data Science", "Data and Analytics"]
@@ -32,10 +29,12 @@ def fetch_jobs(*, limit=PAGES_PER_QUERY):
                     resp = safe_get(API_URL, params={
                         "category": category, "level": level, "page": page})
                     if resp.status_code != 200:
-                        break
+                        return out
                     results = resp.json().get("results", [])
                 except Exception:
-                    break
+                    if out:
+                        return out
+                    raise
                 if not results or results == previous:
                     break
                 previous = results

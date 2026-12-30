@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>{% block title %}Job Outreach Pipeline{% endblock %}</title>
+<title>{% block title %}CareerCompanion{% endblock %}</title>
 <style>
   :root {
     --bg: #f5f5f7; --panel: #ffffff; --panel-2: #f0f0f3; --border: rgba(0,0,0,.08);
@@ -145,11 +145,15 @@
     header { background: var(--panel); }
   }
 </style>
+<link rel="icon" href="/static/mark.svg">
+<link rel="stylesheet" href="/static/workspace.css">
+<script defer src="/static/anime.min.js"></script>
+<script defer src="/static/workspace.js"></script>
 {% block head %}{% endblock %}
 </head>
 <body>
 <header id="topbar">
-  <span class="brand">CareerCompanion</span>
+  <a class="brand" href="/"><img src="/static/mark.svg" width="34" height="34" alt="">CareerCompanion</a>
   <nav>
     <a href="/" class="{% if active=='home' %}active{% endif %}">Dashboard</a>
     <a href="/drafts" class="{% if active=='drafts' %}active{% endif %}">Review Queue</a>
@@ -162,7 +166,7 @@
 {% if env_changed() %}
 <div class="banner warn">.env changed after the app started, so the page below
   still shows the old settings. Restart the app to use the new ones: press
-  Ctrl-C where it's running, then run <code>./start.sh</code>.</div>
+  Ctrl-C where it's running, then run <code>./start.sh</code> or <code>start.cmd</code>.</div>
 {% endif %}
 {% block body %}{% endblock %}
 </main>

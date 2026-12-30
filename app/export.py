@@ -18,10 +18,14 @@ PERSONA_LABELS = {
     "hr": "HR / Recruiting", "ceo": "Founder / CEO", "cto": "CTO / Engineering",
 }
 
+EMAIL_SOURCES = {
+    "apollo": "Apollo", "hunter": "Hunter", "enrich": "enrich.so", "prospeo": "Prospeo", "guessed": "Guessed inbox",
+}
+
 CSV_HEADERS = [
     "Company", "Domain", "Outreach State", "Job Title(s)", "Location",
     "Job URL", "Contact Name", "Contact Title", "Persona", "Contact Email",
-    "Verified?", "First Seen",
+    "Verified?", "First Seen", "Email Source",
 ]
 
 
@@ -71,18 +75,20 @@ def build_rows():
         if not company_contacts:
             rows.append({
                 **base, "Contact Name": "", "Contact Title": "", "Persona": "",
-                "Contact Email": "", "Verified?": "",
+                "Contact Email": "", "Verified?": "", "Email Source": "",
             })
             continue
 
         for c in company_contacts:
+            source = c.get("email_source") or ""
             rows.append({
                 **base,
                 "Contact Name": c.get("full_name", ""),
                 "Contact Title": c.get("title", ""),
                 "Persona": PERSONA_LABELS.get(c.get("persona", ""), c.get("persona", "") or ""),
                 "Contact Email": c.get("email", ""),
-                "Verified?": "Yes" if c.get("verified") else ("Guessed" if c.get("email") else ""),
+                "Verified?": "Yes" if c.get("verified") else ("No" if c.get("email") else ""),
+                "Email Source": EMAIL_SOURCES.get(source, source),
             })
 
     return rows

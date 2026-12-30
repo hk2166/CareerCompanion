@@ -2,34 +2,40 @@
 
 CareerCompanion finds early-career engineering jobs, works out who to write to
 at each company, drafts an email from your CV, and sends it from your Gmail
-**after you approve it** in a dashboard on your own machine.
+**after you approve it and confirm sending** in a dashboard on your own machine.
 
 ```
 fetch jobs -> find CEO / CTO / HR -> AI drafts from your CV -> YOU APPROVE -> Gmail sends
 ```
 
-It runs on macOS or Linux (not Windows). Setup takes about 15 minutes, most of
-it getting keys.
+Use Python 3.11 or 3.12. Extract the source into a writable private directory. Keep each operating system’s virtual environment separate.
 
-## The short version
+## Windows
 
-From this folder, in Terminal:
+1. Install [Python for Windows](https://www.python.org/downloads/windows/) with the Python launcher or add Python to PATH. Open PowerShell in the extracted folder.
+2. Run `.\setup.cmd`. This creates `.venv`, installs dependencies and offers an AI key and optional model name. Enter skips AI for search-only use. Existing keys are preserved. You can run setup again later.
+3. Run `.\start.cmd` and leave its console open. Open [the dashboard](http://127.0.0.1:8000/) if it doesn’t open automatically. For a different port, run `$env:PORT = "8001"` first.
+4. Open **Settings** for contacts, Gmail, limits and your CV. Windows Credential Manager stores dashboard credentials. The setup AI key goes into the private `.env` file. Use a personal Windows account and keep that folder out of shared drives.
+5. Press Ctrl+C in the running console to stop. For commands below, substitute `.venv\Scripts\python.exe` for `.venv/bin/python`, and `.\start.cmd` for `./start.sh`. The Bash installer and its migration steps are optional on Windows.
 
-```bash
-./setup.sh     # once: walks you through everything below
-./start.sh     # every time: starts the app and opens your browser
+For a manual Windows install, run these commands from the project root. No PowerShell execution-policy changes are needed.
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\start.cmd
 ```
 
-Then upload your CV in **Settings**; the dashboard links to it.
+## macOS and Linux
 
-`setup.sh` is safe to run again at any time. Finished steps are skipped, and a
-real value already in `.env` is never overwritten (edit `.env` to change one;
-setup only clears a placeholder or leftover OAuth
-values, and only on purpose).
-Keys and passwords are typed hidden and never printed back. If you stop
-halfway, or press Ctrl-C, run it again to pick up where you left off.
+In Terminal, run these commands from the project folder.
 
----
+```bash
+bash setup.sh
+bash start.sh
+```
+
+The guided Bash installer requires an AI key. For a search-only start use the manual installation below and leave the keys blank. Skip contact and Gmail prompts to configure them through Settings. Stop the server with Ctrl+C. Rerun setup after a dependency update.
 
 ## What setup.sh asks, step by step
 
@@ -76,7 +82,7 @@ order set by `LLM_ORDER` (default `anthropic,openai,deepseek`).
 | OpenAI | [platform.openai.com/api-keys](https://platform.openai.com/api-keys) | `OPENAI_API_KEY` |
 | DeepSeek | [platform.deepseek.com/api_keys](https://platform.deepseek.com/api_keys) | `DEEPSEEK_API_KEY` |
 
-All three are prepaid: add a little credit under Billing on a new account.
+Check your account for API access, model availability and billing before using it.
 To add another AI provider later, edit `.env`.
 
 A key you already export in your shell (in `~/.zshrc` or `~/.bashrc`, say)
@@ -91,18 +97,52 @@ database and login variables are ignored. No cloud history is imported. If you
 previously sent from another installation, check Gmail Sent before approving.
 Back up data/ and profile/ together.
 
-### Step 5: contacts (enrich.so, and optionally Prospeo)
+### Step 5 · Contacts
 
-- **enrich.so** (`ENRICH_API_KEY`, from [enrich.so](https://enrich.so)) finds
-  the CEO / CTO / HR person at each company, and checks every address before
-  an email goes to it. **Without it nothing can be sent**: setup warns you if
-  you skip it.
-- **Prospeo** (`PROSPEO_API_KEY`, from [prospeo.io](https://prospeo.io)) is an
-  optional second source when enrich.so finds nobody.
+Choose **Settings → Contact providers**. Paste one API key at a time and click **Save key**. Saved means stored locally. API access and credits are checked when the service is used. The [provider matrix](README.md#contact-providers) lists each service and its equivalent environment key.
 
-To add Prospeo or another key later, edit `.env`.
+- **Hunter only** — add a [Hunter key](https://hunter.io/api-documentation/v2) and select Hunter as the verifier. Domain Search looks at up to ten personal work addresses per company, filters by domain and hiring role, then checks selected emails.
+- **Apollo and Bouncer** — create an [Apollo key](https://developer.apollo.io/) with [People Search](https://docs.apollo.io/reference/people-api-search) and [Bulk People Enrichment](https://docs.apollo.io/reference/bulk-people-enrichment). Add a [Bouncer key](https://docs.usebouncer.com/quick-start) and select Bouncer. Apollo requests work emails only.
+- **enrich.so** — add [enrich.so](https://enrich.so) for search and validation. Optionally add [Prospeo](https://prospeo.io) for missing work emails.
+
+Click **Save verifier**. Automatic selects enrich.so, then Hunter, then Bouncer based on configured keys. Failed checks do not switch services. If your keyring is locked or you run out of credits, fix that before retrying. A verifier is required to send from any Gmail account.
+
+After editing `.env`, stop the running app and start it again with `./start.sh`.
+The dashboard shows **Apollo first** when configured and enabled.
+
+Apollo enrichment can use credits. Under **Settings → Jobs, contacts and drafts**,
+**People to enrich via Apollo per run** starts at 25. This limit applies across
+companies and counts each person requested, including failed lookups. Set it
+to 0 to skip Apollo. Company and contact limits still apply. The dashboard's
+**Apollo lookups** column shows the number of people requested. If Apollo
+returns an error, the run log reports it and the other providers continue.
+The next run can use Apollo again.
 
 ### Step 6: Gmail
+
+**Dashboard setup** works without editing `.env`. Skip the Gmail prompt
+in the installer, start the app, and open **Settings → Gmail accounts**.
+The original Gmail login, if present, appears automatically.
+
+1. Enter a Google address and its [16-character app password](https://myaccount.google.com/apppasswords).
+   [Google requires 2-Step Verification](https://support.google.com/accounts/answer/185833).
+   Click **Test & add account** to check the login without sending a message.
+   Repeat for each account. New passwords use [the system keyring](https://keyring.readthedocs.io/),
+   such as macOS Keychain, Windows Credential Manager or Linux Secret Service. Unlock it before adding
+   or using accounts. If you move to another computer, reconnect these accounts.
+2. Set the rolling 24-hour limit and **Enabled** flag on each row, then
+   **Save account**. The default is 500. Google can impose lower limits,
+   and the app cannot count mail sent elsewhere. Review
+   [Gmail limits](https://support.google.com/mail/answer/22839) and
+   [Google account types](https://support.google.com/mail/answer/12921167)
+   before choosing a higher Workspace limit.
+3. Choose **Use combined limit** and **Save limits** to apply the current
+   sum to both global caps, or set smaller limits. Each batch rotates among
+   the listed senders with space left. Newly added accounts wait for the
+   next confirmation. A quota error stops the batch. Check the recorded
+   sender on interrupted deliveries before resolving them.
+
+**Installer setup** remains available for the original account.
 
 It asks for the Gmail address to send from (`SENDER_EMAIL`), then checks
 whether sending already works. If not, you pick one of two ways:
@@ -181,10 +221,17 @@ another attempt. Resolve only after the original send has stopped.
 Start small: send two or three approved drafts one at a time, and check them
 in your Gmail **Sent** folder, before you start a batch.
 
-Job boards: out of the box the app polls public job feeds (RemoteOK, Hacker
-News "Who is hiring", The Muse, Remotive and more). The starter list of company job boards (Greenhouse, Lever, Ashby, ...) in
-`starter/ats_companies.csv` is currently empty, so add the companies you care
-about:
+**Settings → Schedule** can search every 6, 12 or 24 hours while the server
+is running. Search only stores matching postings. The other options use the
+saved enrichment and drafting limits on every run and can spend credits.
+No option approves or sends drafts. Turn the frequency off to stop future runs.
+
+**Settings → Job sources** controls location scope and listing limits, including
+SimplifyJobs internships and new grad roles, RemoteJobs.org and Remote First Jobs.
+The app also polls public job feeds (RemoteOK, Hacker
+News "Who is hiring", Remotive, Python.org, GolangProjects and FOSS Jobs). A zero limit pauses that feed. The Muse can return HTTP 403 or 404. The app records the error and continues with other feeds.
+
+**Settings → Company boards** shows 25 Greenhouse and Ashby starter boards on an empty installation. Existing board lists are preserved. To add a company, choose its platform, enter the board slug and click **Verify and add**. Pause individual boards here or set **Company boards per search** to zero to skip all. For a bulk import from the terminal, use the following commands.
 
 ```bash
 .venv/bin/python scripts/add_ats_companies.py greenhouse:stripe lever:ramp ashby:openai
@@ -211,9 +258,10 @@ Fill in `.env` (every secret starts empty; the comments show the format):
 | Variable | Needed? | See |
 |---|---|---|
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY` | at least one | step 3 |
-| `ENRICH_API_KEY` | to send anything | step 5 |
+| `ENRICH_API_KEY`, `HUNTER_API_KEY`, `BOUNCER_API_KEY` | one verifier for sending, or set it in the dashboard | step 5 |
+| `APOLLO_API_KEY` | optional, searches first | step 5 |
 | `PROSPEO_API_KEY` | optional | step 5 |
-| `SENDER_EMAIL` + `GMAIL_APP_PASSWORD` | to send (app password route) | step 6 |
+| `SENDER_EMAIL` + `GMAIL_APP_PASSWORD` | optional original login, or add accounts in Settings | step 6 |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN` | instead of the app password | step 6 |
 
 For the Google Cloud route, after downloading the client JSON:
@@ -228,6 +276,12 @@ not install anything locally; it prints the three values for you to paste.
 Then run `./start.sh`. Keep the dashboard bound to the loopback interface.
 
 ---
+
+## Reading a run
+
+Open **Dashboard → Recent runs → Sources and providers** for searches made with this version. Posting counts are raw listings before filtering and deduplication. A feed can return partial results and a warning if a later page failed. Provider rates count successful requests divided by all requests for that service. Valid and invalid email verdicts both count as completed checks. Unknown verdicts appear as issues. Contact totals count newly stored addresses, including generic inboxes labelled as guesses.
+
+For missed companies, use **Settings → Jobs, contacts and drafts**. The defaults allow five retries across companies per run, a 24-hour gap and two additional attempts per missed company. Retries only use company slots left after first attempts. Existing contacts and drafts prevent retries. Set either retry count to zero to stop. Review the provider costs before increasing these settings.
 
 ## Troubleshooting
 
@@ -244,7 +298,11 @@ Then run `./start.sh`. Keep the dashboard bound to the loopback interface.
 | `access_denied` during Google sign-in | Your address isn't a test user and the app isn't published (step 6, option 2, Audience). |
 | Google sending worked, now `invalid_grant` | The app was left in Testing, where sign-ins expire after 7 days. **Publish app** on the Audience page, then run `./setup.sh` again. |
 | No refresh token returned | Google issues one only on first consent. Remove the app at [myaccount.google.com/permissions](https://myaccount.google.com/permissions) and try again. |
-| 0 jobs fetched, or very few | Add company boards with `scripts/add_ats_companies.py` (see First run). |
+| Apollo reports exhausted credits | Wait for credits to renew or check the Apollo billing page. Other configured providers continue. Set the Apollo limit to 0 to pause future requests. Increasing the local limit does not add credits. |
+| A job feed reports HTTP 403 or 404 | Check public access to that feed. Set its limit to 0 to pause it. Other sources still run. |
+| Simplify download times out | The app allows a 45-second read timeout and retries once. Check the next run or pause the source in Settings. |
+| No newsletter feeds configured | This is optional. The newsletter reader uses the NEWSLETTER_FEEDS list in scraper/keywords.py. |
+| 0 jobs fetched, or very few | Check **Settings → Job sources** and verify company boards. |
 | Jobs fetched but 0 matched | The filter is deliberately strict (early-career engineering). Tune `scraper/keywords.py`, then run `.venv/bin/python -m pytest -q`. |
 | Contacts are all `careers@` | Normal for small companies with no named person found. Still worth sending, lower priority. |
 
@@ -257,8 +315,8 @@ Then run `./start.sh`. Keep the dashboard bound to the loopback interface.
 - An app password or Google refresh token can send mail as you until you
   revoke it at [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords)
   or [myaccount.google.com/permissions](https://myaccount.google.com/permissions).
-- Nothing is sent without you clicking Approve, and two caps limit volume:
-  the daily send cap and emails per batch, both in **Settings → Limits**.
+- Approval and sending are separate. Overall daily and batch limits in
+  **Settings → Limits** work alongside each account's rolling limit.
 - Scraped job text reaches the AI as untrusted data inside explicit
   delimiters, and the prompt tells it never to follow instructions found
   there. Keep that guard if you edit `app/drafter.py`.

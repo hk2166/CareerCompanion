@@ -11,28 +11,32 @@ cannot read your inbox.
 import base64
 import email.utils
 import mimetypes
+import re
 import smtplib
 import ssl
 import threading
 import time
+import uuid
 from email.message import EmailMessage
 from pathlib import Path
 
+import keyring
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 
-from app import config
+from app import config, store
 
 SCOPES = ["https://www.googleapis.com/auth/gmail.send"]
 TOKEN_URI = "https://oauth2.googleapis.com/token"
 SMTP_HOST, SMTP_PORT = "smtp.gmail.com", 587
+KEYRING_SERVICE = "CareerCompanion Gmail"
 
 AUTH_HELP = (
     "Gmail rejected the App Password. Check that 2-Step Verification is on "
     "for the account, then create the App Password again at "
-    "https://myaccount.google.com/apppasswords and re-run ./setup.sh. If it "
+    "https://myaccount.google.com/apppasswords and update it in Settings. If it "
     "won't let you create one, your Workspace admin may have turned app "
     "passwords off; the advanced Google Cloud route (GOOGLE_* values) is "
     "then needed."
@@ -41,6 +45,10 @@ AUTH_HELP = (
 
 class DeliveryRejected(RuntimeError):
     """The message was rejected or could not be submitted."""
+
+
+class SenderUnavailable(DeliveryRejected):
+    """The selected account cannot submit mail. The draft stays approved."""
 
 
 class DailyLimitReached(RuntimeError):
@@ -86,9 +94,9 @@ def service():
     return build("gmail", "v1", credentials=_credentials(), cache_discovery=False)
 
 
-def _smtp_session(timeout=30):
+def _smtp_session(timeout=30, *, login=None):
     """Context manager-ish: returns a logged-in SMTP connection."""
-    address, password = config.SENDER_EMAIL, config.GMAIL_APP_PASSWORD
+    address, password = login or (config.SENDER_EMAIL, config.GMAIL_APP_PASSWORD)
     smtp = smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=timeout)
     try:
         smtp.starttls(context=ssl.create_default_context())
@@ -106,28 +114,125 @@ def _quit(smtp):
         pass
 
 
+def _account(account_id):
+    account = next((a for a in store.sender_accounts() if a["id"] == account_id), None)
+    if not account:
+        raise SenderUnavailable("This account was removed or changed. Refresh the page.")
+    return account
+
+
+def _login(account):
+    """Resolve secrets only for an explicit connection check or submission."""
+    if account["legacy"]:
+        if not method() or account["email"] != (sender_email() or "me"):
+            raise SenderUnavailable("Original Gmail account changed. Reconnect in Settings.")
+        return None
+    try:
+        password = keyring.get_password(KEYRING_SERVICE, account["id"])
+    except Exception:
+        raise SenderUnavailable("Unlock the system keyring and try again.") from None
+    if not password:
+        raise SenderUnavailable("App password unavailable. Update this account in Settings.")
+    return account["email"], password
+
+
+def _forget(account):
+    if account and not account["legacy"]:
+        try:
+            keyring.delete_password(KEYRING_SERVICE, account["id"])
+        except Exception:
+            raise ValueError("Account changed, but the old password could not be removed "
+                             "from the system keyring. Revoke it in Google Account.") from None
+
+
+def manage_sender(action, account_id, address, password, cap, enabled):
+    """Validate a new login before replacing any existing credentials."""
+    old = _account(account_id) if account_id else None
+    if action == "remove" and old:
+        _forget(store.change_sender(account_id, None))
+        return "Account removed from CareerCompanion."
+    if action == "check" and old:
+        login = _login(old)
+        if not login:
+            ok, detail = check_connection()
+            if not ok:
+                raise ValueError("Gmail check failed. Review the original connection.")
+            return "Gmail connected as " + detail
+        _test_login(login)
+        return "Gmail connected as " + old["email"]
+    if action != "save":
+        raise ValueError("Choose a sender action.")
+    address = old["email"] if old else address.strip().lower()
+    if len(address) > 254 or not re.fullmatch(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", address):
+        raise ValueError("Enter one valid Gmail or Google Workspace address.")
+    maximum = 500 if store.mailbox(address).endswith("@gmail.com") else 2000
+    if not cap.isascii() or not cap.isdecimal() or len(cap) > 4 or int(cap) > maximum:
+        raise ValueError(f"Set the account limit between 0 and {maximum}.")
+    if not old and any(store.mailbox(a["email"]) == store.mailbox(address)
+                       for a in store.sender_accounts()):
+        raise ValueError("This account is already listed. Edit its existing row.")
+    password = config.clean_app_password(password)
+    if not password and not old:
+        raise ValueError("Enter the Gmail app password.")
+    if password:
+        if not re.fullmatch("[a-zA-Z0-9]{16}", password):
+            raise ValueError("Enter the 16-character Gmail app password.")
+        _test_login((address, password))
+        new_id = uuid.uuid4().hex
+        try:
+            keyring.set_password(KEYRING_SERVICE, new_id, password)
+            if keyring.get_password(KEYRING_SERVICE, new_id) != password:
+                raise ValueError("The system keyring did not save this credential.")
+        except Exception:
+            raise ValueError("Could not save the app password. Unlock the system keyring and retry.") from None
+    replacement = {"id": new_id if password else old["id"], "email": address,
+                   "legacy": False if password else old["legacy"], "cap": int(cap), "enabled": enabled}
+    try:
+        previous = store.change_sender(account_id, replacement)
+    except Exception:
+        if password:
+            _forget(replacement)
+        raise
+    if password:
+        _forget(previous)
+    return "Gmail connection verified and saved." if password else "Sender settings saved."
+
+
+def _test_login(login):
+    try:
+        _quit(_smtp_session(timeout=CHECK_TIMEOUT, login=login))
+    except smtplib.SMTPAuthenticationError:
+        raise ValueError(AUTH_HELP) from None
+    except Exception:
+        raise ValueError("Gmail connection failed. Check your network and account details.") from None
+
+
 def _translate(e):
     if isinstance(e, smtplib.SMTPAuthenticationError):
         return DeliveryRejected(AUTH_HELP)
-    if isinstance(e, smtplib.SMTPResponseException) and e.smtp_code == 550:
-        text = e.smtp_error
-        text = text.decode("utf-8", "replace") if isinstance(text, bytes) else str(text)
-        if "5.4.5" in text or "daily" in text.lower():
-            return DailyLimitReached(text)
+    # Gmail can reject a sender at MAIL FROM, RCPT TO or DATA.
+    if isinstance(e, (smtplib.SMTPResponseException, smtplib.SMTPRecipientsRefused)):
+        text = str(e).lower()
+        if any(word in text for word in ("5.4.5", "daily limit", "daily user sending",
+                                          "daily sending", "sending quota")):
+            return DailyLimitReached("Gmail sending quota reached")
+        if any(word in text for word in ("rate limit", "rate of mail", "too many messages")):
+            return SenderUnavailable("Gmail limited the sending rate. Try again later.")
     if isinstance(e, (smtplib.SMTPResponseException, smtplib.SMTPRecipientsRefused)):
         return DeliveryRejected(f"Gmail SMTP error: {e}")
     return RuntimeError(f"Gmail SMTP error: {e}")
 
 
-def _send_smtp(msg):
-    address = sender_email()
+def _send_smtp(msg, login=None):
+    address = login[0] if login else sender_email()
     domain = address.split("@", 1)[1] if "@" in address else ""
     msg["Message-ID"] = email.utils.make_msgid(domain=domain or "localhost")
     try:
-        smtp = _smtp_session()
+        smtp = _smtp_session(login=login)
     except (smtplib.SMTPException, OSError) as e:
         # Connection and login failures happen before any message is submitted.
-        raise DeliveryRejected(str(_translate(e))) from e
+        raise SenderUnavailable(AUTH_HELP if isinstance(e, smtplib.SMTPAuthenticationError)
+                                else "Could not connect to Gmail. Check the account in Settings.") from e
     try:
         smtp.send_message(msg)
     except (smtplib.SMTPException, OSError) as e:
@@ -137,20 +242,24 @@ def _send_smtp(msg):
     return msg["Message-ID"]
 
 
-def send_email(*, to, subject, body, sender=None, attachments=None):
+def send_email(*, to, subject, body, sender=None, attachments=None, account_id=None):
     """Sends one plain-text email, optionally with file attachments.
     attachments: list of (file_path_or_bytes, display_filename) tuples -- the
     recipient sees display_filename, not the local file name. Returns the Gmail message
     id. Raises RuntimeError with a readable message on API failure."""
     if not to or "@" not in to:
         raise DeliveryRejected(f"Invalid recipient address: {to!r}")
-    if method() is None:
+    account = _account(account_id) if account_id else None
+    if account and (not account["enabled"] or not account["cap"]):
+        raise SenderUnavailable("This sender is paused.")
+    login = _login(account) if account else None
+    if not login and method() is None:
         raise DeliveryRejected("Gmail is not set up: run ./setup.sh")
 
     msg = EmailMessage()
     msg["To"] = to
     msg["Subject"] = subject
-    msg["From"] = sender or sender_email() or "me"
+    msg["From"] = account["email"] if account else (sender or sender_email() or "me")
     msg.set_content(body)
 
     for path, display_name in (attachments or []):
@@ -160,8 +269,8 @@ def send_email(*, to, subject, body, sender=None, attachments=None):
         msg.add_attachment(data, maintype=maintype, subtype=subtype,
                            filename=display_name)
 
-    if method() == "app_password":
-        return _send_smtp(msg)
+    if login or method() == "app_password":
+        return _send_smtp(msg, login)
 
     raw = base64.urlsafe_b64encode(msg.as_bytes()).decode()
     try:
@@ -169,6 +278,9 @@ def send_email(*, to, subject, body, sender=None, attachments=None):
                 .send(userId="me", body={"raw": raw}).execute())
         return sent.get("id", "")
     except HttpError as e:
+        if e.status_code == 429 or (e.status_code == 403 and
+                any(s in str(e.content).lower() for s in ("ratelimit", "dailylimit", "quota"))):
+            raise DailyLimitReached("Gmail API quota reached") from e
         error = DeliveryRejected if 400 <= e.status_code < 500 else RuntimeError
         raise error(f"Gmail API error {e.status_code}: {e.reason}") from e
 

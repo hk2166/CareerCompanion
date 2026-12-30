@@ -1,55 +1,46 @@
-# Job Outreach Pipeline
+![CareerCompanion — scheduled job searches and email review on macOS and Windows](docs/overview.svg)
 
-Automated job-search outreach for early-career engineering roles. Fetches
-internship / new-grad / entry-level postings across five tracks — software,
-AI/ML, data, robotics, and startup — finds the CEO / CTO / HR contact at each
-hiring company, tags every job with the **resume track that fits it** and has
-an AI (Claude, OpenAI or DeepSeek, whichever keys you have) draft a
-personalized application email from your CV, then sends from your Gmail
-**after you approve each one** in a dashboard. Everything runs on your own
-machine. The local database is the only source of send history. If you used
-a different database before, check Gmail Sent for previous outreach.
+# CareerCompanion
 
-```
-fetch jobs → tag role track → find contacts → AI drafts from your CV → YOU APPROVE → Gmail sends
-```
+A local dashboard for early-career job searches. Collect openings from multiple boards, find hiring contacts, draft from your CV and review each message. **You decide when to send.** Scheduled searches never send email.
 
-**Targeting** is tuned in [`scraper/keywords.py`](scraper/keywords.py); your
-profile comes from the CV you upload in Settings. Location scope is controlled
-by the `LOCATION_MODE` env var (`all` by default — tag but never drop).
-
-**Full setup guide: [SETUP.md](SETUP.md)** — what each setup step asks for
-and where to get it, manual setup, and troubleshooting.
-
-This is a single-user localhost app. There are no hosted accounts, invites,
-remote database connections or automatic imports. Keep the dashboard on
-127.0.0.1. Opening the dashboard uses local files. **Check Gmail connection**
-tests your credentials without sending a message. Job boards, configured AI
-models, contact providers and Gmail use the network when you run those
-features. CV extraction sends extracted text to the selected AI
-provider. Drafting sends profile material and job details.
+[Setup guide](SETUP.md) · [Contact providers](#contact-providers) · [Sending controls](#reviewing-and-sending) · [Video and launch kit](docs/launch.md) · [MIT license](LICENSE)
 
 ## Quick start
 
-macOS or Linux. From this folder:
+Extract the project into a private, writable folder. Use Python 3.11 or 3.12. The Python app needs no Node installation or hosted database.
 
-```bash
-./setup.sh     # once: Python, packages, AI keys, local storage, contacts, Gmail
-./start.sh     # every time: starts the app and opens your browser
-```
+| Platform | First setup | Open the dashboard |
+| --- | --- | --- |
+| macOS or Linux, Terminal | `bash setup.sh` | `bash start.sh` |
+| Windows, PowerShell | `.\setup.cmd` | `.\start.cmd` |
 
-Then upload your CV in **Settings** (the dashboard links to it).
+Windows users can also double-click the two command files. Open [the local dashboard](http://127.0.0.1:8000/) and keep the terminal open. See [setup and troubleshooting](SETUP.md) for a manual install or a search-only start.
 
-`setup.sh` is safe to re-run: finished steps are skipped and values already in
-`.env` are kept. `start.sh` opens the existing tab instead of starting a second
-copy if the app is already running.
+1. Choose **Settings → Job sources** and set a location scope. Start with a small search. Uncheck enrichment and drafting to try only the job feeds.
+2. For drafting, configure an AI provider during setup. Upload a CV under **Settings → Profile and CV**, review the extracted facts and save.
+3. Add a provider from the table below. For delivery, add Gmail accounts and set account, daily and batch limits in **Settings**.
+4. Open **Review Queue**, check each recipient and attachment, edit the draft and approve it. Confirm each send batch separately.
 
-**Job boards:** besides the public job feeds, the app polls company job boards
-(Greenhouse, Lever, Ashby, ...) from the `ats_companies` list. The starter list
-that seeds it, `starter/ats_companies.csv`, is **empty for now**, so add the
-companies you want with
-[`scripts/add_ats_companies.py`](scripts/add_ats_companies.py), e.g.
-`.venv/bin/python scripts/add_ats_companies.py greenhouse:stripe lever:ramp`.
+The five tracks cover software, AI/ML, data, robotics and startups. To tune matches, see [the keyword filters](scraper/keywords.py). A [starter list](starter/ats_companies.csv) supplies 25 company boards when the local board list is empty. Open **Settings → Company boards** to add, verify, pause or enable boards. The [ATS importer](scripts/add_ats_companies.py) also supports bulk setup.
+
+## Contact providers
+
+**Hunter alone** can find and check addresses. **Apollo + Bouncer** is another complete setup without enrich.so. Enable only the services you want to use. Lookups may consume paid credits.
+
+| Provider | Discovery | Address checks | Optional environment key |
+| --- | --- | --- | --- |
+| [Apollo](https://docs.apollo.io/reference/people-api-search) | Searches by company domain and role, then [enriches selected IDs](https://docs.apollo.io/reference/bulk-people-enrichment) | No | `APOLLO_API_KEY` |
+| [Hunter](https://hunter.io/api-documentation/v2) | Finds named work emails at the company | Yes | `HUNTER_API_KEY` |
+| [enrich.so](https://enrich.so/) | Searches and reveals leads | Yes | `ENRICH_API_KEY` |
+| [Prospeo](https://prospeo.io/) | Looks up missing emails for named enrich.so leads | No | `PROSPEO_API_KEY` |
+| [Bouncer](https://docs.usebouncer.com/api-reference/real-time/verify-email) | No | Yes | `BOUNCER_API_KEY` |
+
+In **Settings → Contact providers**, save keys to the OS keyring and choose a verifier. A dashboard key takes precedence over the environment. **Disable** removes the saved key and suppresses the environment key. **Use environment** clears the override. Environment changes require a restart.
+
+Discovery tries enabled providers in table order to fill recruiter, CEO and CTO roles. If no named contact resolves, the app tries role inboxes such as `careers@`. The queue and CSV identify the source. The Apollo allowance defaults to 25 people per run, including unsuccessful requests. Set it to zero to skip Apollo.
+
+Automatic verification picks the first configured service in this order — enrich.so, Hunter, Bouncer. An explicit choice uses only that provider. Invalid addresses are blocked. Unknown checks leave the message approved for a later attempt. Risky named addresses and catch-all guesses may still be eligible. Review them carefully. No check guarantees delivery.
 
 ## Resume editor
 
@@ -64,23 +55,38 @@ résumé takes priority over the uploaded CV. Generated email PDFs omit the
 phone field. Uploaded documents are attached unchanged, so check the exact
 file using **Download for review** on a draft.
 
-## Stack
+## Sources and scheduled searches
 
-FastAPI, Jinja templates, local JSON/JSONL under `data/db/`, and ReportLab.
-Claude, OpenAI and DeepSeek are tried according to `LLM_ORDER`. Candidate
-memory in `profile/candidate_memory.md` is optional. Contact discovery uses
-enrich.so and optionally Prospeo. Gmail uses an app password via SMTP or
-the Gmail API via OAuth.
+Per-company ATS boards (Greenhouse, Lever, Ashby, Workable,
+SmartRecruiters and Breezy) plus
+RemoteOK, WeWorkRemotely, HN "who is hiring", Remotive, Jobicy, The Muse (where its public endpoint is available), **Arbeitnow**, **Himalayas**, and
+optional newsletter RSS feeds. Additional feeds cover
+[SimplifyJobs internships](https://github.com/SimplifyJobs/Summer2027-Internships),
+[new grad roles](https://github.com/SimplifyJobs/New-Grad-Positions),
+[Remote First Jobs](https://remotefirstjobs.com/rss/) internships and entry-level jobs,
+and [RemoteJobs.org](https://remotejobs.org/developers/api) programming roles.
+Developer feeds include [Python.org](https://www.python.org/jobs/), [GolangProjects](https://www.golangprojects.com/) and [FOSS Jobs](https://www.fossjobs.net/). Each posting retains its original job link. Adjust listing limits or enter zero to pause a source in **Settings → Job sources**.
 
-## Sources
+Independent sources run concurrently. Transient network errors and selected server errors get one retry. **Dashboard → Recent runs → Sources and providers** shows per-source errors, retries and posting counts, plus contact sources and provider request success rates. A successful search can return zero matches.
 
-15 total: per-company ATS boards (Greenhouse, Lever, Ashby, Workable,
-SmartRecruiters, Breezy — add yours with `scripts/add_ats_companies.py`) plus
-RemoteOK, WeWorkRemotely, HN "who is hiring", Remotive, Jobicy, **The Muse**
-(pre-filtered Entry Level / Internship), **Arbeitnow**, **Himalayas**, and
-optional newsletter RSS feeds.
+**Settings → Jobs, contacts and drafts** lets you retry companies with no contact. New companies get priority. By default, up to five remaining company slots per run can retry earlier misses after 24 hours, at most twice per company. Each retry may cost provider credits. Companies with contacts or drafts are excluded. Set the retry count to zero to turn retries off.
+
+**Settings → Schedule** saves a recurring search every 6, 12 or 24 hours.
+Keep the local server running. You can close the browser. A missed run is
+picked up once when the server returns. Search only uses job feeds, while
+optional enrichment and drafting can use provider credits on every run.
+The scheduler never sends mail.
 
 ## Reviewing and sending
+
+- **Settings → Gmail accounts** lets you add, test, update, disable and remove
+  accounts without editing `.env`. Use a [Google app password](https://myaccount.google.com/apppasswords).
+  New passwords go to the OS keyring. The original SMTP or OAuth login still works.
+- Set a rolling 24-hour limit per sender. **Use combined limit** fills the
+  overall daily and batch limits from enabled accounts. Click **Save limits**.
+  Confirmed batches take turns across the accounts shown on the review page.
+  For a single email, choose its sender. The sent and uncertain tabs record
+  which account to check. Provider quota errors stop the batch.
 
 - New listings are stored in batches. Drafts use the newest dated posting
   for the company. Ties and undated postings use discovery time. Newsletter
@@ -93,7 +99,8 @@ optional newsletter RSS feeds.
 - **Settings → Limits** controls daily volume, emails per batch, and the
   minimum and maximum delay between attempts. Zero daily sends pauses all
   delivery. A batch size of zero pauses only batches. Two zero delays remove
-  the extra wait. Daily capacity resets at midnight UTC.
+  the extra wait. The overall daily cap resets at midnight UTC. Each account's
+  rolling limit applies independently and includes outstanding reservations.
 - The queue shows how many attempts fit into your remaining allowance.
   Lowering a cap can stop a running batch. A larger cap never expands a
   confirmed batch. Start each new batch explicitly. Provider limits still apply.
@@ -107,24 +114,18 @@ optional newsletter RSS feeds.
   the draft approved. If a send is interrupted, check Gmail Sent and resolve
   it in the **sending** or **uncertain** tab before considering a retry.
 
-## Local data and packaging
+## Data and privacy
 
-Back up `data/` and `profile/` together. Legacy database settings are ignored.
-Your local send history cannot detect outreach sent from other copies.
+This single-user FastAPI and Jinja app listens on loopback. Keep it there. JSON and JSONL records live in `data/db/`. Back up `data/` and `profile/` privately. Your local history cannot detect outreach from another copy. Check Gmail Sent before your first batch.
 
-From a Git checkout, create a code-only ZIP with the working versions of
-tracked source files. Check the archive before sharing it.
+Job boards receive search requests. Contact providers receive company details, names or work addresses for the lookups you enable. CV extraction and drafting send relevant text to your configured AI services in `LLM_ORDER`. Gmail receives the final email and attachments. Respect recipients’ preferences, provider terms and account limits.
 
-```bash
-.venv/bin/python scripts/build_share_zip.py
-```
+## Development and releases
 
-The default ZIP excludes credentials, personal profiles, outreach data and
-freelance leads. The recipient runs `./setup.sh` with their own credentials.
-The optional `--include-shared-keys` flag deliberately includes readable AI
-and contact-provider keys. Their use is billed to you. Keep that ZIP private.
+Activate the virtual environment and run `python -m pytest -q`. Tests use temporary storage, synthetic profiles and simulated service calls. CI covers Python 3.11 and 3.12 on Ubuntu, macOS and Windows. The optional [Remotion project](promo/) is independent of the app.
 
-## Tests
+From a Git checkout, run `python scripts/build_share_zip.py` to create a source ZIP in the parent folder. Inspect its contents before sharing. Use the default code-only mode for public releases. **Never publish a shared-key ZIP, a personal working folder or a repository history containing private files.** Use a fresh repository initialized from the reviewed source export.
 
-Run `.venv/bin/python -m pytest -q`. Tests use temporary storage, synthetic
-profiles and simulated service calls. ShellCheck runs when installed.
+## License
+
+CareerCompanion code is released under [MIT](LICENSE). Bundled [Anime.js](app/static/anime-LICENSE.md) and [CMU Serif fonts](app/resume_fonts/OFL.txt) retain their own notices. The [common word list](app/common_words.txt) combines job-posting terms with a filtered [wordfreq](https://github.com/rspeer/wordfreq) vocabulary under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Third-party APIs, feeds and [Remotion](https://www.remotion.dev/license) have separate terms.

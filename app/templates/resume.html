@@ -62,7 +62,7 @@
   <span class="spacer" style="flex:1"></span>
   <button class="ghost" id="undoBtn" title="Restore the version before your last save">Undo last save</button>
   <a class="btn ghost" id="dlBtn" href="#">Download saved PDF</a>
-  <button class="ok" id="saveBtn">Save <kbd style="color:#fff;border-color:rgba(255,255,255,.4)">&#8984;S</kbd></button>
+  <button class="ok" id="saveBtn">Save <kbd id="save-shortcut">Ctrl+S</kbd></button>
 </div>
 <p class="sub" style="margin-top:-6px">
   One master resume, five variants. Edit anything on the left and the preview updates as you type.
@@ -295,6 +295,8 @@ async function refreshPreview() {
     setStatus("Preview failed: " + err.message, "err");
   }
 }
+
+if (/Mac/.test(navigator.platform)) document.getElementById("save-shortcut").textContent = "⌘S";
 
 // ── Save / undo ───────────────────────────────────────────────────────
 async function save() {
