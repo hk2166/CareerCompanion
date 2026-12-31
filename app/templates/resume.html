@@ -190,11 +190,22 @@ main { max-width: none; padding: 0; background: var(--re-bg); }
 }
 .re-zoom-fit { font-size: 10px; width: auto; padding: 0 5px; font-weight: 600; }
 
-/* Preview frame */
-.re-preview-frame { flex: 1; overflow: hidden; position: relative; background: #CBD5E1; }
-.re-preview-frame iframe {
+/* Preview frame — scrollable via wheel + drag */
+.re-preview-frame {
+  flex: 1; overflow-y: auto; overflow-x: hidden;
+  position: relative; background: #CBD5E1;
+  cursor: grab;
+}
+.re-preview-frame:active { cursor: grabbing; }
+#preview-inner {
+  position: relative;
+  /* JS sets width + height to match scaled content */
+}
+#preview {
   position: absolute; top: 0; left: 0; border: 0;
-  background: #fff; display: block; transform-origin: top left;
+  background: #fff; display: block;
+  transform-origin: top left;
+  pointer-events: none; /* wheel events pass through to parent = natural scroll */
 }
 
 /* Mobile */
@@ -663,8 +674,10 @@ details[open] .re-caret { transform: rotate(90deg); }
           <button class="re-zoom-btn re-zoom-fit" id="zoomFit" title="Fit page" aria-label="Fit to pane">Fit</button>
         </div>
       </div>
-      <div class="re-preview-frame">
-        <iframe id="preview" title="Resume preview"></iframe>
+      <div class="re-preview-frame" id="preview-frame">
+        <div id="preview-inner">
+          <iframe id="preview" title="Resume preview"></iframe>
+        </div>
       </div>
     </div>
 
@@ -676,429 +689,670 @@ details[open] .re-caret { transform: rotate(90deg); }
 <script id="tpl-list" type="application/json">{{ resume_templates | tojson }}</script>
 
 <script>
-/* ── Boot ─────────────────────────────────────────────────────────────────── */
+/*
+ * Resume editor — SOLID JS architecture
+ *
+ * S  Single Responsibility — one class per concern
+ * O  Open/Closed           — SECTIONS array is data-driven; add fields without touching renderer
+ * L  Liskov                — UIComponent subclasses are interchangeable
+ * I  Interface Segregation — each class only exposes what consumers need
+ * D  Dependency Inversion  — all classes depend on AppState, not on each other
+ */
+
+/* ── Shared constants (Jinja-injected) ───────────────────────────────────── */
 const LABELS    = {{ track_labels | tojson }};
 const TRACKS    = {{ tracks       | tojson }};
 const TEMPLATES = JSON.parse(document.getElementById("tpl-list").textContent);
 const TPL_NAMES = { classic:"Classic", modern:"Modern", leaflet:"Leaflet", minimal:"Minimal" };
+const SECTIONS  = [
+  { key:"education",     one:"education",    label:"Education",
+    title: i => i.degree,
+    fields:[["degree","Degree (e.g. **B.Tech** in Computer Science)","full"],
+            ["school","University / College"],["location","Location"],["dates","Dates"],
+            ["grade","Grade / GPA (blank to hide)"]] },
+  { key:"experience",    one:"role",         label:"Experience",
+    title: i => [i.title,i.org].filter(Boolean).join(" · "),
+    fields:[["title","Role / Title"],["org","Company"],["dates","Dates"],["location","Location"],
+            ["bullets","Bullet points (one per line)","full","lines"]] },
+  { key:"projects",      one:"project",      label:"Projects",
+    title: i => i.name,
+    fields:[["name","Project name"],["date","Date"],
+            ["links","Links (one per line: Label | URL)","full","links"],
+            ["bullets","Bullet points (one per line)","full","lines"]] },
+  { key:"certifications",one:"certification",label:"Certifications",
+    title: i => i.title,
+    fields:[["title","Title"],["issuer","Issuer"],["date","Date"],["url","Link URL"],
+            ["description","Description","full","text"]] },
+  { key:"skills",        one:"skill row",    label:"Skills",
+    title: i => i.category,
+    fields:[["category","Category (e.g. Languages)"],["items","Skills","full","text"]] },
+  { key:"activities",    one:"activity",     label:"Activities",
+    title: i => (i.text||"").replace(/\*\*/g,""),
+    fields:[["text","Line 1","full","text"],["detail","Line 2 (optional)","full"]] },
+];
 
-let data  = JSON.parse(document.getElementById("initial").textContent);
-let track = TRACKS[0];
-let dirty = false;
-const openItems = new Set();
+/* ── Utilities ───────────────────────────────────────────────────────────── */
+const $   = id => document.getElementById(id);
+const esc = s  => String(s??'').replace(/[&<>"]/g,
+              c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const nid = key => key.slice(0,4) + "-" + Math.random().toString(36).slice(2,8);
 
-const $  = id => document.getElementById(id);
-const esc = s  => String(s??'').replace(/[&<>"]/g, c =>
-  ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-const sel  = key => (data.tracks[track][key] ||= []);
-const nid  = key => key.slice(0,4) + "-" + Math.random().toString(36).slice(2,8);
+/* ═══════════════════════════════════════════════════════════════════════════
+ *  AppState  — single source of truth (S, D)
+ *  All mutations go through here. UI classes subscribe to changes.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+class AppState {
+  constructor(initialData) {
+    this._data      = initialData;
+    this._track     = TRACKS[0];
+    this._dirty     = false;
+    this._openItems = new Set();
+    this._listeners = {};      // event → [handler]
+  }
 
-/* ── Status ──────────────────────────────────────────────────────────────── */
-function setStatus(text, cls) {
-  const s = $("status");
-  s.textContent = text;
-  s.className = "re-pill " + (cls||"");
-}
-function markDirty() {
-  dirty = true;
-  setStatus("Unsaved changes", "dirty");
-  schedulePreview();
-}
+  /* ── Accessors ── */
+  get data()  { return this._data; }
+  get track() { return this._track; }
+  get dirty() { return this._dirty; }
+  get openItems() { return this._openItems; }
 
-/* ── Template picker (GSAP stagger — UI/UX Pro Max motion guidance) ────── */
-function initTplPicker() {
-  if (!data.template || !TEMPLATES.includes(data.template)) data.template = "classic";
-
-  const cards = document.querySelectorAll(".re-tpl");
-  cards.forEach(c => {
-    c.classList.toggle("active", c.dataset.tpl === data.template);
-    c.addEventListener("click", () => selectTpl(c.dataset.tpl));
-    c.addEventListener("keydown", e => {
-      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectTpl(c.dataset.tpl); }
+  /* ── Mutations ── */
+  setTemplate(tpl) {
+    if (!TEMPLATES.includes(tpl)) return;
+    this._data.template = tpl;
+    this._dirty = true;
+    this._emit("template", tpl);
+    this._emit("dirty");
+    this._emit("datachange");
+  }
+  setTrack(t) {
+    if (!TRACKS.includes(t)) return;
+    this._track = t;
+    this._emit("track", t);
+  }
+  patchTop(field, value) {
+    if (field === "summary")    this._data.summaries[this._track] = value;
+    else if (field === "links") this._data.links = this._parseLinks(value);
+    else                        this._data[field] = value;
+    this._markDirty();
+  }
+  patchItem(key, id, field, rawValue, kind) {
+    const item = (this._data[key] || []).find(i => i.id === id);
+    if (!item) return;
+    item[field] = this._parseField(rawValue, kind);
+    this._markDirty();
+  }
+  addItem(key) {
+    const sec  = SECTIONS.find(s => s.key === key);
+    const item = { id: nid(key) };
+    sec.fields.forEach(([n,,,k]) => item[n] = (k==="lines"||k==="links") ? [] : "");
+    this._data[key].push(item);
+    (this._data.tracks[this._track][key] ||= []).push(item.id);
+    this._openItems.add(item.id);
+    this._markDirty();
+    return item;
+  }
+  duplicateItem(key, id) {
+    const list = this._data[key];
+    const src  = list.find(i => i.id === id);
+    if (!src) return null;
+    const copy = { ...JSON.parse(JSON.stringify(src)), id: nid(key) };
+    list.splice(list.indexOf(src) + 1, 0, copy);
+    const sel = this._data.tracks[this._track][key] || [];
+    const idx = sel.indexOf(id);
+    if (idx >= 0) sel.splice(idx, 1, copy.id); else sel.push(copy.id);
+    this._openItems.add(copy.id);
+    this._markDirty();
+    return copy;
+  }
+  deleteItem(key, id) {
+    this._data[key] = this._data[key].filter(i => i.id !== id);
+    TRACKS.forEach(t => {
+      const sel = this._data.tracks[t][key];
+      if (sel) this._data.tracks[t][key] = sel.filter(x => x !== id);
     });
-  });
-  updateTplBadge();
+    this._openItems.delete(id);
+    this._markDirty();
+  }
+  toggleItem(key, id, include) {
+    const sel = (this._data.tracks[this._track][key] ||= []);
+    if (include && !sel.includes(id)) sel.push(id);
+    if (!include) { const i = sel.indexOf(id); if (i >= 0) sel.splice(i, 1); }
+    this._markDirty();
+  }
+  moveItem(key, id, dir) {
+    const sel = this._data.tracks[this._track][key] || [];
+    const i   = sel.indexOf(id);
+    if (dir === "up"   && i > 0)                { [sel[i-1],sel[i]] = [sel[i],sel[i-1]]; }
+    if (dir === "down" && i < sel.length - 1)   { [sel[i+1],sel[i]] = [sel[i],sel[i+1]]; }
+    this._markDirty();
+  }
+  toggleOpen(id) {
+    this._openItems.has(id) ? this._openItems.delete(id) : this._openItems.add(id);
+    this._emit("openchange");
+  }
+  applyServerData(d) {
+    this._data  = d;
+    this._dirty = false;
+    this._emit("saved", d);
+    this._emit("datachange");
+  }
+  /* after undo/restore — full reset */
+  restoreData(d) {
+    this._data  = d;
+    this._dirty = false;
+    this._emit("restored", d);
+    this._emit("datachange");
+  }
 
-  // GSAP stagger — from skill: back.out(1.4), 0.06s each
-  if (window.gsap) {
-    const motionOK = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (motionOK) {
-      gsap.from(".re-tpl", {
-        opacity: 0, scale: 0.90, y: 10, duration: 0.35,
-        stagger: { each: 0.06, from: "start" },
-        ease: "back.out(1.4)"
+  /* ── Event bus ── */
+  on(evt, fn) { (this._listeners[evt] ||= []).push(fn); return this; }
+  _emit(evt, ...args) { (this._listeners[evt] || []).forEach(fn => fn(...args)); }
+
+  /* ── Helpers ── */
+  _markDirty() { this._dirty = true; this._emit("dirty"); this._emit("datachange"); }
+  _parseLinks(raw) {
+    return raw.split("\n").map(s => s.trim()).filter(Boolean).map(line => {
+      const [label,...rest] = line.split("|");
+      return { label: label.trim(), url: rest.join("|").trim() };
+    });
+  }
+  _parseField(raw, kind) {
+    if (kind === "lines") return raw.split("\n").map(s=>s.trim()).filter(Boolean);
+    if (kind === "links") return this._parseLinks(raw);
+    return raw;
+  }
+  fieldText(item, name, kind) {
+    if (kind === "lines") return (item[name]||[]).join("\n");
+    if (kind === "links") return (item[name]||[]).map(l=>`${l.label} | ${l.url}`).join("\n");
+    return item[name] || "";
+  }
+  trackSelection(key) { return this._data.tracks[this._track][key] || []; }
+  usedOn(key, id) { return TRACKS.filter(t => (this._data.tracks[t][key]||[]).includes(id)); }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ *  StatusBar  — shows save state pill (S)
+ * ═══════════════════════════════════════════════════════════════════════════ */
+class StatusBar {
+  constructor(state) {
+    this._el = $("status");
+    state.on("dirty",   () => this._set("Unsaved changes", "dirty"));
+    state.on("saved",   () => this._set("Saved " + new Date().toLocaleTimeString(), "saved"));
+    state.on("restored",() => this._set("Restored previous save", "saved"));
+  }
+  setCustom(text, cls) { this._set(text, cls); }
+  _set(text, cls) { this._el.textContent = text; this._el.className = "re-pill " + (cls||""); }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ *  TemplatePicker  — 4 cards + badge (S)
+ * ═══════════════════════════════════════════════════════════════════════════ */
+class TemplatePicker {
+  constructor(state) {
+    this._state = state;
+    if (!TEMPLATES.includes(state.data.template)) state.data.template = "classic";
+    document.querySelectorAll(".re-tpl").forEach(card => {
+      card.addEventListener("click", () => state.setTemplate(card.dataset.tpl));
+      card.addEventListener("keydown", e => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); state.setTemplate(card.dataset.tpl); }
       });
+    });
+    state.on("template", () => this._render());
+    this._render();
+    this._animateIn();
+  }
+  _render() {
+    const tpl = this._state.data.template;
+    document.querySelectorAll(".re-tpl").forEach(c =>
+      c.classList.toggle("active", c.dataset.tpl === tpl));
+    const badge = $("tpl-badge");
+    if (badge) badge.textContent = TPL_NAMES[tpl] || tpl;
+  }
+  _animateIn() {
+    if (!window.gsap) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    gsap.from(".re-tpl", {
+      opacity:0, scale:0.9, y:8, duration:0.3,
+      stagger:{ each:0.06, from:"start" }, ease:"back.out(1.4)"
+    });
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ *  TrackTabs  — track variant buttons (S)
+ * ═══════════════════════════════════════════════════════════════════════════ */
+class TrackTabs {
+  constructor(state) {
+    this._state = state;
+    $("tracks").addEventListener("click", e => {
+      const btn = e.target.closest(".re-track");
+      if (btn && btn.dataset.track !== state.track) state.setTrack(btn.dataset.track);
+    });
+    state.on("track", () => this._render());
+    this._render();
+  }
+  _render() {
+    const cur = this._state.track;
+    document.querySelectorAll(".re-track").forEach(b =>
+      b.classList.toggle("on", b.dataset.track === cur));
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ *  SectionRenderer  — builds accordion HTML (S, O)
+ *  Open/Closed: add entries to SECTIONS without touching this class.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+class SectionRenderer {
+  /* Returns the full editor innerHTML string — pure function (no side effects) */
+  static render(state) {
+    const data  = state.data;
+    const track = state.track;
+    const t     = data.tracks[track];
+    const links = (data.links||[]).map(l=>`${l.label} | ${l.url}`).join("\n");
+
+    let html = SectionRenderer._header(data, links)
+             + SectionRenderer._summary(data, track);
+
+    for (const sec of SECTIONS) {
+      const items = data[sec.key] || [];
+      const byId  = Object.fromEntries(items.map(i => [i.id, i]));
+      const onIds = (t[sec.key]||[]).filter(id => byId[id]);
+      const off   = items.filter(i => !onIds.includes(i.id));
+      html += SectionRenderer._section(sec, onIds, off, byId, state);
+    }
+    return html;
+  }
+
+  static _header(data, links) {
+    return `<details class="re-sec" open>
+      <summary class="re-sec-head">
+        <span class="re-caret" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="9 18 15 12 9 6"/></svg></span>
+        Header
+      </summary>
+      <div class="re-sec-body">
+        <div class="re-header-grid">
+          <div class="full"><label>Full name</label><input type="text" data-top="name" value="${esc(data.name)}" aria-label="Full name"></div>
+          <div><label>Phone <span style="color:var(--re-dim);font-size:10.5px">(hidden on emailed PDFs)</span></label>
+            <input type="text" data-top="phone" value="${esc(data.phone)}" aria-label="Phone"></div>
+          <div><label>Email</label><input type="text" data-top="email" value="${esc(data.email)}" aria-label="Email"></div>
+          <div class="full"><label>Links <span style="color:var(--re-dim);font-size:10.5px">(Label | URL — only these appear in emails)</span></label>
+            <textarea data-top="links" rows="4" aria-label="Links">${esc(links)}</textarea></div>
+        </div>
+      </div>
+    </details>`;
+  }
+
+  static _summary(data, track) {
+    return `<details class="re-sec" open>
+      <summary class="re-sec-head">
+        <span class="re-caret" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="9 18 15 12 9 6"/></svg></span>
+        Summary
+        <span class="re-sec-count">${esc(LABELS[track])}</span>
+      </summary>
+      <div class="re-sec-body re-summary-wrap">
+        <textarea data-top="summary" rows="5" aria-label="Summary for ${esc(LABELS[track])}">${esc(data.summaries[track]||"")}</textarea>
+      </div>
+    </details>`;
+  }
+
+  static _section(sec, onIds, off, byId, state) {
+    const total = (state.data[sec.key]||[]).length;
+    return `<details class="re-sec" open data-sec="${sec.key}">
+      <summary class="re-sec-head">
+        <span class="re-caret" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="9 18 15 12 9 6"/></svg></span>
+        ${sec.label}
+        <span class="re-sec-count">${onIds.length} / ${total}</span>
+      </summary>
+      <div class="re-sec-body">
+        ${onIds.map(id => SectionRenderer._item(sec, byId[id], true, state)).join("")}
+        ${off.length ? `<div class="re-off-hint">Not on this resume — tick to add</div>` : ""}
+        ${off.map(i => SectionRenderer._item(sec, i, false, state)).join("")}
+        <button class="re-add" data-add="${sec.key}" aria-label="Add ${sec.one}">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          Add ${sec.one}
+        </button>
+      </div>
+    </details>`;
+  }
+
+  static _item(sec, item, included, state) {
+    const open   = state.openItems.has(item.id);
+    const used   = state.usedOn(sec.key, item.id);
+    const badges = used.map(t => `<span class="re-track-badge ${t}">${esc(LABELS[t]||t)}</span>`).join("");
+    const title  = SectionRenderer._cardTitle(sec, item);
+    const fields = sec.fields.map(([name, label, cls, kind]) => {
+      const v    = esc(state.fieldText(item, name, kind));
+      const rows = kind === "lines" ? Math.max(3, (item[name]||[]).length + 1) : 3;
+      const inp  = kind
+        ? `<textarea data-f="${name}" data-k="${kind}" rows="${rows}" aria-label="${esc(label)}">${v}</textarea>`
+        : `<input type="text" data-f="${name}" value="${v}" aria-label="${esc(label)}">`;
+      return `<div class="${cls||""}"><label class="re-field-label">${label}</label>${inp}</div>`;
+    }).join("");
+    return `<div class="re-item ${included?"":"off"} ${open?"open":""}" data-key="${sec.key}" data-id="${esc(item.id)}">
+      <div class="re-item-head">
+        <label class="re-inc"><input type="checkbox" data-act="toggle" ${included?"checked":""} aria-label="Include on this resume"> On</label>
+        <span class="re-item-title">${esc(title)}</span>
+        ${included?`<button class="re-ib" data-act="up"   title="Move up"   aria-label="Move up">↑</button>
+                    <button class="re-ib" data-act="down" title="Move down" aria-label="Move down">↓</button>`:""}
+        <button class="re-ib edit" data-act="expand" aria-expanded="${open}">${open?"Close":"Edit"}</button>
+      </div>
+      <div class="re-item-fields re-fields-grid">
+        ${fields}
+        <div class="full re-used"><span>On:</span>${badges||'<span style="opacity:.5">none</span>'}</div>
+        <div class="full re-item-actions">
+          <button class="re-ib edit" data-act="dup">Duplicate</button>
+          <button class="re-ib del"  data-act="del">Delete everywhere</button>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  static _cardTitle(sec, item) {
+    return (sec.title(item)||"").replace(/\*\*/g,"").replace(/^[\s·]+|[\s·]+$/g,"") || "(untitled)";
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ *  EditorUI  — mounts editor HTML and owns event delegation (S)
+ *  Delegates all mutations to AppState; never reads data directly.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+class EditorUI {
+  constructor(state, onRerender) {
+    this._state    = state;
+    this._onRender = onRerender;    // callback: scroll a new item into view
+    this._el       = $("editor");
+    this._closed   = new Set();     // sections kept collapsed across re-renders
+
+    state.on("datachange",  () => this.render());
+    state.on("openchange",  () => this.render());
+    state.on("track",       () => this.render());
+
+    this._el.addEventListener("input",  e => this._onInput(e));
+    this._el.addEventListener("click",  e => this._onClick(e));
+    this._el.addEventListener("change", e => this._onChange(e));
+  }
+
+  render() {
+    // Persist which sections are collapsed before destroying the DOM
+    this._closed = new Set(
+      [...document.querySelectorAll(".re-sec[data-sec]:not([open])")].map(d => d.dataset.sec)
+    );
+    this._el.innerHTML = SectionRenderer.render(this._state);
+    // Restore collapsed state
+    this._closed.forEach(k => {
+      const d = this._el.querySelector(`.re-sec[data-sec="${k}"]`);
+      if (d) d.open = false;
+    });
+  }
+
+  /* ── input (text, textarea) ── */
+  _onInput(e) {
+    const el = e.target;
+    if (el.dataset.top) { this._state.patchTop(el.dataset.top, el.value); return; }
+    if (el.dataset.f) {
+      const card = el.closest(".re-item");
+      if (!card) return;
+      this._state.patchItem(card.dataset.key, card.dataset.id, el.dataset.f, el.value, el.dataset.k);
+      // Live-update title without full re-render
+      const sec = SECTIONS.find(s => s.key === card.dataset.key);
+      const item = (this._state.data[card.dataset.key]||[]).find(i => i.id === card.dataset.id);
+      if (sec && item) card.querySelector(".re-item-title").textContent =
+        SectionRenderer._cardTitle(sec, item);
+    }
+  }
+
+  /* ── change (checkbox) ── */
+  _onChange(e) {
+    const el = e.target;
+    if (el.dataset.act === "toggle") {
+      const card = el.closest(".re-item");
+      if (!card) return;
+      this._state.toggleItem(card.dataset.key, card.dataset.id, el.checked);
+    }
+  }
+
+  /* ── click (buttons) ── */
+  _onClick(e) {
+    const addBtn = e.target.closest("[data-add]");
+    if (addBtn) {
+      const item = this._state.addItem(addBtn.dataset.add);
+      this.render();
+      requestAnimationFrame(() => {
+        const card = this._el.querySelector(`.re-item[data-id="${item.id}"]`);
+        card?.scrollIntoView({ block:"nearest" });
+        card?.querySelector("input,textarea")?.focus();
+        this._onRender?.(card);
+      });
+      return;
+    }
+    const btn = e.target.closest("[data-act]");
+    if (!btn) return;
+    const act  = btn.dataset.act;
+    const card = btn.closest(".re-item");
+    if (!card) return;
+    const { key, id } = { key: card.dataset.key, id: card.dataset.id };
+
+    if (act === "expand") { this._state.toggleOpen(id); return; }
+    if (act === "up")     { this._state.moveItem(key, id, "up");   return; }
+    if (act === "down")   { this._state.moveItem(key, id, "down"); return; }
+    if (act === "dup")    { this._state.duplicateItem(key, id);    return; }
+    if (act === "del") {
+      const where = this._state.usedOn(key, id).map(t => LABELS[t]||t).join(", ");
+      if (where && !confirm(`Delete from every resume (${where})?`)) return;
+      this._state.deleteItem(key, id);
     }
   }
 }
 
-function selectTpl(tpl) {
-  data.template = tpl;
-  document.querySelectorAll(".re-tpl").forEach(c =>
-    c.classList.toggle("active", c.dataset.tpl === tpl));
-  updateTplBadge();
-  markDirty();
-}
-function updateTplBadge() {
-  const badge = $("tpl-badge");
-  if (badge) badge.textContent = TPL_NAMES[data.template] || data.template;
-}
+/* ═══════════════════════════════════════════════════════════════════════════
+ *  ZoomController  — zoom state, preview scaling, drag-to-scroll (S)
+ * ═══════════════════════════════════════════════════════════════════════════ */
+class ZoomController {
+  constructor() {
+    this._zoom  = 60;
+    this._frame = $("preview-frame");   // scrollable container
+    this._inner = $("preview-inner");   // sized div
+    this._iframe = $("preview");
+    this._STEP  = 10;
+    this._MIN   = 20;
+    this._MAX   = 150;
 
-/* ── Sections definition ─────────────────────────────────────────────────── */
-const SECTIONS = [
-  { key:"education", one:"education", label:"Education", title: i => i.degree,
-    fields:[["degree","Degree (e.g. **B.Tech** in Computer Science)","full"],
-            ["school","University / College"],["location","Location"],["dates","Dates"],
-            ["grade","Grade / GPA (leave blank to hide)"]] },
-  { key:"experience", one:"role", label:"Experience", title: i => [i.title,i.org].filter(Boolean).join(" · "),
-    fields:[["title","Role / Title"],["org","Company"],["dates","Dates"],["location","Location"],
-            ["bullets","Bullet points (one per line)","full","lines"]] },
-  { key:"projects", one:"project", label:"Projects", title: i => i.name,
-    fields:[["name","Project name"],["date","Date"],
-            ["links","Links (one per line: Label | URL)","full","links"],
-            ["bullets","Bullet points (one per line)","full","lines"]] },
-  { key:"certifications", one:"certification", label:"Certifications", title: i => i.title,
-    fields:[["title","Title"],["issuer","Issuer"],["date","Date"],["url","Link URL"],
-            ["description","Description","full","text"]] },
-  { key:"skills", one:"skill row", label:"Skills", title: i => i.category,
-    fields:[["category","Category (e.g. Languages)"],["items","Skills","full","text"]] },
-  { key:"activities", one:"activity", label:"Activities", title: i => (i.text||"").replace(/\*\*/g,""),
-    fields:[["text","Line 1","full","text"],["detail","Line 2 (optional)","full"]] },
-];
+    $("zoomOut").addEventListener("click", () => this.set(this._zoom - this._STEP));
+    $("zoomIn" ).addEventListener("click", () => this.set(this._zoom + this._STEP));
+    $("zoomFit").addEventListener("click", () => this.fit());
 
-function fval(item, name, kind) {
-  if (kind === "lines") return (item[name]||[]).join("\n");
-  if (kind === "links") return (item[name]||[]).map(l=>`${l.label} | ${l.url}`).join("\n");
-  return item[name] || "";
-}
-function fparse(raw, kind) {
-  if (kind === "lines") return raw.split("\n").map(s=>s.trim()).filter(Boolean);
-  if (kind === "links") return raw.split("\n").map(s=>s.trim()).filter(Boolean).map(line=>{
-    const [label,...rest]=line.split("|");
-    return {label:label.trim(),url:rest.join("|").trim()};
-  });
-  return raw;
-}
-const ctitle = (sec, item) =>
-  (sec.title(item)||"").replace(/\*\*/g,"").replace(/^[\s·]+|[\s·]+$/g,"") || "(untitled)";
-
-function usedOn(key, id) {
-  return TRACKS.filter(t => (data.tracks[t][key]||[]).includes(id));
-}
-
-/* ── Item card HTML ──────────────────────────────────────────────────────── */
-function itemCard(sec, item, included) {
-  const open  = openItems.has(item.id);
-  const used  = usedOn(sec.key, item.id);
-  const badges = used.map(t =>
-    `<span class="re-track-badge ${t}">${esc(LABELS[t]||t)}</span>`).join("");
-  const fields = sec.fields.map(([name,label,cls,kind]) => {
-    const v    = esc(fval(item, name, kind));
-    const rows = kind==="lines" ? Math.max(3,(item[name]||[]).length+1) : 3;
-    const inp  = kind
-      ? `<textarea data-f="${name}" data-k="${kind}" rows="${rows}" aria-label="${esc(label)}">${v}</textarea>`
-      : `<input type="text" data-f="${name}" value="${v}" aria-label="${esc(label)}">`;
-    return `<div class="${cls||""}"><label class="re-field-label">${label}</label>${inp}</div>`;
-  }).join("");
-  return `
-<div class="re-item ${included?"":"off"} ${open?"open":""}" data-key="${sec.key}" data-id="${esc(item.id)}">
-  <div class="re-item-head">
-    <label class="re-inc" title="Include on the ${esc(LABELS[track])} resume">
-      <input type="checkbox" data-act="toggle" ${included?"checked":""} aria-label="Include on ${esc(LABELS[track])} resume">
-      On resume
-    </label>
-    <span class="re-item-title">${esc(ctitle(sec,item))}</span>
-    ${included?`
-      <button class="re-ib" data-act="up"   title="Move up"   aria-label="Move up">↑</button>
-      <button class="re-ib" data-act="down" title="Move down" aria-label="Move down">↓</button>`:""}
-    <button class="re-ib edit" data-act="expand" aria-expanded="${open}">${open?"Close":"Edit"}</button>
-  </div>
-  <div class="re-item-fields re-fields-grid">
-    ${fields}
-    <div class="full re-used">
-      <span>Used on:</span>
-      ${badges || '<span style="color:var(--re-muted-2);font-size:11px">no resume yet</span>'}
-    </div>
-    <div class="full re-item-actions">
-      <button class="re-ib edit" data-act="dup"  title="Duplicate this item">Duplicate</button>
-      <button class="re-ib del"  data-act="del"  title="Delete from every resume">Delete everywhere</button>
-    </div>
-  </div>
-</div>`;
-}
-
-/* ── Render editor ───────────────────────────────────────────────────────── */
-function renderEditor() {
-  const t     = data.tracks[track];
-  const links = (data.links||[]).map(l=>`${l.label} | ${l.url}`).join("\n");
-
-  let html = `
-<details class="re-sec" open>
-  <summary class="re-sec-head">
-    <span class="re-caret" aria-hidden="true">
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="9 18 15 12 9 6"/></svg>
-    </span>
-    Header
-  </summary>
-  <div class="re-sec-body">
-    <div class="re-header-grid">
-      <div class="full"><label>Full name</label>
-        <input type="text" data-top="name" value="${esc(data.name)}" aria-label="Full name"></div>
-      <div><label>Phone <span style="color:var(--re-muted-2);font-size:10.5px">(hidden on emailed PDFs)</span></label>
-        <input type="text" data-top="phone" value="${esc(data.phone)}" aria-label="Phone"></div>
-      <div><label>Email</label>
-        <input type="text" data-top="email" value="${esc(data.email)}" aria-label="Email"></div>
-      <div class="full"><label>Links <span style="color:var(--re-muted-2);font-size:10.5px">(one per line: Label | URL — only these appear in emails)</span></label>
-        <textarea data-top="links" rows="4" aria-label="Links">${esc(links)}</textarea></div>
-    </div>
-  </div>
-</details>
-
-<details class="re-sec" open>
-  <summary class="re-sec-head">
-    <span class="re-caret" aria-hidden="true">
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="9 18 15 12 9 6"/></svg>
-    </span>
-    Summary
-    <span class="re-sec-count">${esc(LABELS[track])}</span>
-  </summary>
-  <div class="re-sec-body re-summary-wrap">
-    <textarea data-top="summary" rows="5" aria-label="Professional summary for ${esc(LABELS[track])}">${esc(data.summaries[track]||"")}</textarea>
-  </div>
-</details>`;
-
-  for (const sec of SECTIONS) {
-    const items  = data[sec.key] || [];
-    const byId   = Object.fromEntries(items.map(i=>[i.id,i]));
-    const onIds  = (t[sec.key]||[]).filter(id => byId[id]);
-    const off    = items.filter(i => !onIds.includes(i.id));
-    html += `
-<details class="re-sec" open data-sec="${sec.key}">
-  <summary class="re-sec-head">
-    <span class="re-caret" aria-hidden="true">
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="9 18 15 12 9 6"/></svg>
-    </span>
-    ${sec.label}
-    <span class="re-sec-count">${onIds.length} / ${items.length}</span>
-  </summary>
-  <div class="re-sec-body">
-    ${onIds.map(id => itemCard(sec, byId[id], true)).join("")}
-    ${off.length ? `<div class="re-off-hint">Not on this resume — tick to add</div>` : ""}
-    ${off.map(i => itemCard(sec, i, false)).join("")}
-    <button class="re-add" data-add="${sec.key}" aria-label="Add ${sec.one}">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-      Add ${sec.one}
-    </button>
-  </div>
-</details>`;
+    this._initDragScroll();
+    new ResizeObserver(() => this._apply()).observe(this._frame);
   }
 
-  // Preserve open/closed state across re-renders
-  const closed = [...document.querySelectorAll(".re-sec[data-sec]:not([open])")].map(d=>d.dataset.sec);
-  $("editor").innerHTML = html;
-  closed.forEach(k => {
-    const d = document.querySelector(`.re-sec[data-sec="${k}"]`);
-    if (d) d.open = false;
-  });
+  get zoom() { return this._zoom; }
 
-  // Sync track buttons
-  document.querySelectorAll(".re-track").forEach(b =>
-    b.classList.toggle("on", b.dataset.track === track));
-}
-
-/* ── Event delegation ────────────────────────────────────────────────────── */
-$("editor").addEventListener("input", e => {
-  const el = e.target;
-  if (el.dataset.top) {
-    const f = el.dataset.top;
-    if (f === "summary")    data.summaries[track] = el.value;
-    else if (f === "links") data.links = fparse(el.value, "links");
-    else                    data[f] = el.value;
-    return markDirty();
+  set(val) {
+    this._zoom = Math.max(this._MIN, Math.min(this._MAX, val));
+    this._apply();
   }
-  if (el.dataset.f) {
-    const card = el.closest(".re-item");
-    if (!card) return;
-    const item = data[card.dataset.key].find(i => i.id === card.dataset.id);
-    if (!item) return;
-    item[el.dataset.f] = fparse(el.value, el.dataset.k);
-    // Update title live without full re-render
-    const sec = SECTIONS.find(s => s.key === card.dataset.key);
-    card.querySelector(".re-item-title").textContent = ctitle(sec, item);
-    markDirty();
+
+  fit() {
+    const paneW   = this._frame.clientWidth;
+    const natural = 816;   // letter @ 96 dpi
+    const raw     = Math.floor((paneW / natural) * 100 / this._STEP) * this._STEP;
+    this.set(Math.max(this._MIN, Math.min(100, raw)));
   }
-});
 
-$("editor").addEventListener("click", e => {
-  const addKey = e.target.closest("[data-add]")?.dataset.add;
-  if (addKey) {
-    const item = { id: nid(addKey) };
-    SECTIONS.find(s=>s.key===addKey).fields.forEach(([n,,,k]) =>
-      item[n] = (k==="lines"||k==="links") ? [] : "");
-    data[addKey].push(item);
-    sel(addKey).push(item.id);
-    openItems.add(item.id);
-    renderEditor(); markDirty();
-    const card = document.querySelector(`.re-item[data-id="${item.id}"]`);
-    card?.scrollIntoView({ block:"nearest" });
-    card?.querySelector("input,textarea")?.focus();
-    return;
+  /* Scales the iframe inside a correctly-sized inner div so the frame scrolls */
+  _apply() {
+    const z  = this._zoom / 100;
+    const cw = this._frame.clientWidth;
+    const ch = this._frame.clientHeight;
+
+    // Natural dimensions: wider/taller than the pane so content fills at zoom=1
+    const nw = Math.round(cw / z);
+    const nh = Math.round(Math.max(ch, 1092) / z); // 1092 ≈ letter × 2 pages at 96dpi
+
+    this._iframe.style.width  = nw + "px";
+    this._iframe.style.height = nh + "px";
+    this._iframe.style.transform = `scale(${z})`;
+    this._iframe.style.transformOrigin = "top left";
+
+    // Set inner div size = visual (scaled) content size so the scrollbar is correct
+    this._inner.style.width  = Math.round(nw * z) + "px";
+    this._inner.style.height = Math.round(nh * z) + "px";
+
+    // Update zoom label and button disabled states
+    const lbl = $("zoomLabel");
+    if (lbl) lbl.textContent = this._zoom + "%";
+    const out = $("zoomOut"), inn = $("zoomIn");
+    if (out) out.disabled = this._zoom <= this._MIN;
+    if (inn) inn.disabled = this._zoom >= this._MAX;
   }
-  const btn = e.target.closest("[data-act]");
-  if (!btn) return;
-  const act  = btn.dataset.act;
-  const card = btn.closest(".re-item");
-  if (!card) return;
-  const key  = card.dataset.key;
-  const id   = card.dataset.id;
-  const item = data[key].find(i => i.id === id);
-  if (!item) return;
-  const list = sel(key);
-  const i    = list.indexOf(id);
 
-  if (act === "expand") {
-    openItems.has(id) ? openItems.delete(id) : openItems.add(id);
-    renderEditor(); return;
-  }
-  if (act === "toggle")  { e.target.checked ? list.push(id) : list.splice(i,1); }
-  else if (act==="up"   && i>0)                     { [list[i-1],list[i]]=[list[i],list[i-1]]; }
-  else if (act==="down" && i>=0 && i<list.length-1) { [list[i+1],list[i]]=[list[i],list[i+1]]; }
-  else if (act==="dup") {
-    const copy = JSON.parse(JSON.stringify(item));
-    copy.id = nid(key);
-    data[key].splice(data[key].indexOf(item)+1, 0, copy);
-    if (i>=0) list.splice(i, 1, copy.id); else list.push(copy.id);
-    openItems.add(copy.id);
-  }
-  else if (act==="del") {
-    const where = usedOn(key,id).map(t=>LABELS[t]||t).join(", ");
-    if (where && !window.confirm(`Delete from every resume (${where})?`)) return;
-    data[key] = data[key].filter(x=>x.id!==id);
-    TRACKS.forEach(t => { data.tracks[t][key]=(data.tracks[t][key]||[]).filter(x=>x!==id); });
-  }
-  else return;
-  renderEditor(); markDirty();
-});
+  /* Drag-to-scroll — works because iframe has pointer-events:none */
+  _initDragScroll() {
+    const el = this._frame;
+    let dragging = false, startY = 0, startScroll = 0;
 
-$("tracks").addEventListener("click", e => {
-  const btn = e.target.closest(".re-track");
-  if (!btn || btn.dataset.track === track) return;
-  track = btn.dataset.track;
-  renderEditor(); refreshPreview();
-});
-
-/* ── Zoom ────────────────────────────────────────────────────────────────── */
-// Zoom levels: 30 … 150 in steps of 10
-const ZOOM_MIN = 30, ZOOM_MAX = 150, ZOOM_STEP = 10;
-let zoom = 60; // default: page fits comfortably in the narrow pane
-
-function applyZoom() {
-  const frame = $("preview");
-  const wrap  = frame.parentElement; // .re-preview-frame
-  const cw    = wrap.clientWidth;
-  const ch    = wrap.clientHeight;
-  const z     = zoom / 100;
-
-  // Size the iframe to the inverse of zoom so it fills the visible area at z
-  const iw = Math.round(cw / z);
-  const ih = Math.round(ch / z);
-  frame.style.width  = iw + "px";
-  frame.style.height = ih + "px";
-  frame.style.transform = `scale(${z})`;
-  frame.style.transformOrigin = "top left";
-
-  $("zoomLabel").textContent = zoom + "%";
-  $("zoomOut").disabled = zoom <= ZOOM_MIN;
-  $("zoomIn").disabled  = zoom >= ZOOM_MAX;
-}
-
-function setZoom(val) {
-  zoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, val));
-  applyZoom();
-}
-
-function fitZoom() {
-  // Calculate the zoom that makes the letter page (612pt ≈ 816px at 96dpi)
-  // fit the pane width, capped at 100%
-  const paneW = $("preview").parentElement.clientWidth;
-  const natural = 816; // approx letter width in CSS pixels at 96dpi
-  const fit = Math.floor((paneW / natural) * 100 / ZOOM_STEP) * ZOOM_STEP;
-  setZoom(Math.max(ZOOM_MIN, Math.min(100, fit)));
-}
-
-$("zoomOut").addEventListener("click", () => setZoom(zoom - ZOOM_STEP));
-$("zoomIn").addEventListener("click",  () => setZoom(zoom + ZOOM_STEP));
-$("zoomFit").addEventListener("click", fitZoom);
-
-// Re-apply zoom whenever the pane resizes
-const rzObs = new ResizeObserver(() => applyZoom());
-rzObs.observe($("preview").parentElement);
-
-/* ── Live preview ────────────────────────────────────────────────────────── */
-let previewTimer=null, previewSeq=0, lastUrl=null;
-function schedulePreview() {
-  clearTimeout(previewTimer);
-  previewTimer = setTimeout(refreshPreview, 500);
-}
-
-async function refreshPreview() {
-  const seq = ++previewSeq;
-  try {
-    const r = await fetch(`/resume/preview?track=${track}`, {
-      method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(data)
+    el.addEventListener("mousedown", e => {
+      dragging    = true;
+      startY      = e.clientY;
+      startScroll = el.scrollTop;
+      el.style.cursor = "grabbing";
+      el.style.userSelect = "none";
     });
-    if (!r.ok) throw new Error((await r.json().catch(()=>({}))).error || r.statusText);
-    const blob = await r.blob();
-    if (seq !== previewSeq) return;
-    const url = URL.createObjectURL(blob);
-    $("preview").src = url + "#toolbar=0&navpanes=0&view=FitH";
-    if (lastUrl) setTimeout(()=>URL.revokeObjectURL(lastUrl), 2000);
-    lastUrl = url;
-    // Keep zoom consistent after re-render
-    $("preview").onload = () => applyZoom();
-  } catch(err) {
-    setStatus("Preview error: " + err.message, "err");
+    window.addEventListener("mouseup", () => {
+      dragging = false;
+      el.style.cursor = "grab";
+      el.style.userSelect = "";
+    });
+    window.addEventListener("mousemove", e => {
+      if (!dragging) return;
+      el.scrollTop = startScroll - (e.clientY - startY);
+    });
+    // Touch scroll is native via overflow-y:auto
   }
 }
 
-/* ── Save / undo ─────────────────────────────────────────────────────────── */
-if (/Mac/.test(navigator.platform)) $("save-shortcut").textContent = "⌘S";
+/* ═══════════════════════════════════════════════════════════════════════════
+ *  PreviewManager  — live PDF rendering (S)
+ * ═══════════════════════════════════════════════════════════════════════════ */
+class PreviewManager {
+  constructor(state, zoom) {
+    this._state  = state;
+    this._zoom   = zoom;
+    this._timer  = null;
+    this._seq    = 0;
+    this._last   = null;
 
-async function save() {
-  setStatus("Saving…", "");
-  try {
-    const r   = await fetch("/resume/save",{method:"POST",
-      headers:{"Content-Type":"application/json"}, body:JSON.stringify(data)});
+    state.on("datachange", () => this._schedule());
+    state.on("track",      () => this._schedule());
+  }
+
+  /* Trigger immediately (e.g. on init) */
+  refresh() { this._fetch(); }
+
+  _schedule() {
+    clearTimeout(this._timer);
+    this._timer = setTimeout(() => this._fetch(), 480);
+  }
+
+  async _fetch() {
+    const seq = ++this._seq;
+    try {
+      const r = await fetch(`/resume/preview?track=${this._state.track}`, {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify(this._state.data)
+      });
+      if (!r.ok) throw new Error((await r.json().catch(()=>({}))).error || r.statusText);
+      const blob = await r.blob();
+      if (seq !== this._seq) return;   // superseded
+      const url = URL.createObjectURL(blob);
+      const iframe = $("preview");
+      iframe.src = url + "#toolbar=0&navpanes=0&view=FitH";
+      iframe.onload = () => this._zoom._apply();
+      if (this._last) setTimeout(() => URL.revokeObjectURL(this._last), 2000);
+      this._last = url;
+    } catch(err) {
+      console.warn("preview failed:", err.message);
+    }
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ *  SaveManager  — save + undo + beforeunload (S)
+ * ═══════════════════════════════════════════════════════════════════════════ */
+class SaveManager {
+  constructor(state, status) {
+    this._state  = state;
+    this._status = status;
+
+    $("saveBtn").addEventListener("click",  () => this.save());
+    $("undoBtn").addEventListener("click",  () => this.undo());
+    document.addEventListener("keydown", e => {
+      if ((e.metaKey||e.ctrlKey) && e.key === "s") { e.preventDefault(); this.save(); }
+    });
+    window.addEventListener("beforeunload", e => {
+      if (state.dirty) { e.preventDefault(); e.returnValue = ""; }
+    });
+
+    if (/Mac/.test(navigator.platform)) {
+      const kbd = $("save-shortcut");
+      if (kbd) kbd.textContent = "⌘S";
+    }
+  }
+
+  async save() {
+    this._status.setCustom("Saving…", "");
+    try {
+      const r   = await fetch("/resume/save", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify(this._state.data)
+      });
+      const out = await r.json().catch(()=>({}));
+      if (!r.ok) throw new Error(out.error||out.detail||r.statusText);
+      this._state.applyServerData(out.data);
+      $("dlBtn").href = `/resume/${this._state.track}.pdf`;
+    } catch(err) {
+      this._status.setCustom("Save failed: " + err.message, "err");
+    }
+  }
+
+  async undo() {
+    if (!confirm("Restore the version before your last save? Unsaved edits will be lost.")) return;
+    const r   = await fetch("/resume/undo-save", { method:"POST" });
     const out = await r.json().catch(()=>({}));
-    if (!r.ok) throw new Error(out.error||out.detail||r.statusText);
-    data  = out.data; dirty = false;
-    setStatus("Saved " + new Date().toLocaleTimeString(), "saved");
-    renderEditor();
-  } catch(err) {
-    setStatus("Save failed: " + err.message, "err");
+    if (!r.ok) return this._status.setCustom(out.error || "Nothing to undo", "err");
+    this._state.restoreData(out.data);
   }
 }
-$("saveBtn").addEventListener("click", save);
-document.addEventListener("keydown", e => {
-  if ((e.metaKey||e.ctrlKey) && e.key==="s") { e.preventDefault(); save(); }
-});
-$("undoBtn").addEventListener("click", async () => {
-  if (!window.confirm("Restore the version before your last save? Unsaved edits will be lost.")) return;
-  const r   = await fetch("/resume/undo-save",{method:"POST"});
-  const out = await r.json().catch(()=>({}));
-  if (!r.ok) return setStatus(out.error || "Nothing to undo", "err");
-  data=out.data; dirty=false;
-  setStatus("Restored previous save","saved");
-  renderEditor(); refreshPreview();
-});
-window.addEventListener("beforeunload", e => {
-  if (dirty) { e.preventDefault(); e.returnValue=""; }
-});
 
-/* ── Init ─────────────────────────────────────────────────────────────────── */
-initTplPicker();
-renderEditor();
-// Run fitZoom after a tick so the pane has its final dimensions
-requestAnimationFrame(() => { fitZoom(); refreshPreview(); });
+/* ═══════════════════════════════════════════════════════════════════════════
+ *  Bootstrap  — wires everything together (D)
+ * ═══════════════════════════════════════════════════════════════════════════ */
+(function boot() {
+  const rawData = JSON.parse(document.getElementById("initial").textContent);
+
+  const state   = new AppState(rawData);
+  const status  = new StatusBar(state);
+
+  /* UI components — each depends only on state */
+  new TemplatePicker(state);
+  new TrackTabs(state);
+
+  const zoom    = new ZoomController();
+  const preview = new PreviewManager(state, zoom);
+  const editor  = new EditorUI(state, null);
+
+  new SaveManager(state, status);
+
+  /* Keep download link in sync with current track */
+  state.on("track", t => { $("dlBtn").href = `/resume/${t}.pdf`; });
+  $("dlBtn").href = `/resume/${state.track}.pdf`;
+
+  /* Initial render */
+  editor.render();
+
+  /* Zoom + first preview after layout settles */
+  requestAnimationFrame(() => { zoom.fit(); preview.refresh(); });
+})();
 </script>
 {% endblock %}
