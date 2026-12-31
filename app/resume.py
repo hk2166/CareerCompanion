@@ -115,6 +115,10 @@ def normalize(data):
     out["summaries"] = {t: str(summaries.get(t) or "") for t in TRACKS}
     out["headings"] = out.get("headings") if isinstance(out.get("headings"), dict) else {}
 
+    # Persist the chosen template name; default to classic.
+    tpl = str(data.get("template") or "classic")
+    out["template"] = tpl if tpl in ("classic", "modern", "leaflet", "minimal") else "classic"
+
     seen = set()
     for key in SECTION_KEYS:
         items = []
@@ -198,9 +202,25 @@ def plain_text(resolved):
     return "\n".join(lines)
 
 
-def render_track_pdf(track, data=None):
-    """PDF bytes for one track, from saved data (or the given data)."""
-    from app.resume_pdf import render_pdf
+TEMPLATES = ("classic", "modern", "leaflet", "minimal")
+
+
+def render_track_pdf(track, data=None, template=None):
+    """PDF bytes for one track.
+
+    *template* overrides the template stored in *data* (useful for tests).
+    Falls back to "classic" if neither is set.
+    """
     if data is None:
         data, _ = load()
-    return render_pdf(resolve(data, track))
+    resolved = resolve(data, track)
+    tpl = template or data.get("template", "classic")
+    if tpl == "modern":
+        from app.resume_pdf_modern import render_pdf
+    elif tpl == "leaflet":
+        from app.resume_pdf_leaflet import render_pdf
+    elif tpl == "minimal":
+        from app.resume_pdf_minimal import render_pdf
+    else:
+        from app.resume_pdf import render_pdf
+    return render_pdf(resolved)

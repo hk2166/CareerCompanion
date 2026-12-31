@@ -17,6 +17,7 @@ from fastapi.templating import Jinja2Templates
 
 from app import (config, store, sender, gmail_client, cv_parser, profiles, llm,
                  resume, export, providers, starter)
+from app.resume import TEMPLATES as RESUME_TEMPLATES
 from app.pipeline import run_pipeline
 from scraper.fetch import BOARD_VERIFIERS
 
@@ -312,6 +313,7 @@ def resume_page(request: Request):
     return templates.TemplateResponse(request, "resume.html", {
         "data": data, "source": source,
         "tracks": resume.TRACKS, "track_labels": profiles.TRACK_LABELS,
+        "resume_templates": RESUME_TEMPLATES,
     })
 
 

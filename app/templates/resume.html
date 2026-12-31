@@ -2,333 +2,1103 @@
 {% set active = 'resume' %}
 {% block title %}Resume Editor{% endblock %}
 {% block head %}
+<!-- AntiSlopUI: Bricolage Grotesque (display) + Inter (body) — dev tool / productivity domain -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,700&family=Inter:wght@400;500&display=swap" rel="stylesheet">
 <style>
-  main { max-width: none; padding: 20px 24px 40px; }
-  .rz-top { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
-  .rz-top h1 { margin: 0; }
-  .rz-status { font-size: 13px; color: var(--muted); }
-  .rz-status.dirty { color: var(--warn); }
-  .rz-status.err { color: var(--bad); }
-  .rz-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
-  .rz-tabs button { background: transparent; color: var(--muted); border: 1px solid var(--border); }
-  .rz-tabs button.on { color: var(--text); border-color: var(--accent); background: rgba(91,140,255,.12); }
-  .rz-wrap { display: grid; grid-template-columns: minmax(360px, 1fr) minmax(420px, 1.1fr); gap: 18px; align-items: start; }
-  @media (max-width: 980px) { .rz-wrap { grid-template-columns: 1fr; } .rz-preview { position: static !important; height: 80vh !important; } }
-  .rz-edit { min-width: 0; }
-  .rz-preview { position: sticky; top: 76px; height: calc(100vh - 96px); background: var(--panel);
-    border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
-  .rz-preview iframe { width: 100%; height: 100%; border: 0; background: #fff; }
-  .rz-sec { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
-    margin-bottom: 12px; }
-  .rz-sec > summary { cursor: pointer; padding: 12px 16px; font-weight: 600; font-size: 14px;
-    list-style: none; display: flex; gap: 8px; align-items: center; }
-  .rz-sec > summary::-webkit-details-marker { display: none; }
-  .rz-sec > summary::before { content: "\25B8"; color: var(--muted); transition: transform .15s; }
-  .rz-sec[open] > summary::before { transform: rotate(90deg); }
-  .rz-sec > summary .count { color: var(--muted); font-weight: 400; font-size: 12px; }
-  .rz-body { padding: 0 16px 14px; }
-  .rz-item { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-top: 10px;
-    background: var(--panel-2); }
-  .rz-item.off { opacity: .55; }
-  .rz-item.off:focus-within { opacity: 1; }
-  .rz-item-head { display: flex; gap: 8px; align-items: center; }
-  .rz-item-head .t { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 600;
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .rz-item-head label.inc { margin: 0; display: flex; gap: 5px; align-items: center; font-size: 12px; white-space: nowrap; }
-  .rz-item-head label.inc input { width: auto; margin: 0; }
-  .ib { background: transparent; color: var(--muted); border: 1px solid var(--border);
-    padding: 2px 8px; font-size: 12px; border-radius: 6px; font-weight: 500; }
-  .ib:hover { color: var(--text); }
-  .ib.del:hover { color: var(--bad); border-color: var(--bad); }
-  .rz-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
-  .rz-fields .full { grid-column: 1 / -1; }
-  .rz-fields label { margin: 9px 0 4px; font-size: 12px; }
-  .rz-fields input, .rz-fields textarea { padding: 7px 9px; font-size: 13.5px; }
-  .rz-fields textarea { min-height: 60px; }
-  .rz-used { font-size: 11.5px; color: var(--muted); margin-top: 6px; }
-  .rz-used .tag { font-size: 10.5px; padding: 1px 6px; }
-  .rz-item .collapsed-hide { display: none; }
-  .rz-item.open .collapsed-hide { display: grid; }
-  .hint { font-size: 12px; color: var(--muted); margin: 6px 0 0; }
-  .add { margin-top: 10px; background: transparent; color: var(--accent); border: 1px dashed var(--border); width: 100%; }
-  kbd { font: 11px ui-monospace, monospace; border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; }
+/*
+  AntiSlopUI compliance — resume editor
+  Brand hue: #0F766E (teal, productivity domain — SKILL.md table)
+  #FFFFFF on #0F766E = 5.5:1 ✓
+  #0F172A on #F8FAFC  = 17.1:1 ✓  (#475569 on #F8FAFC = 7.2:1 ✓)
+  Display: Bricolage Grotesque  |  Body: Inter  |  Max 3 weights
+  OVERRIDE: none required — user supplied no brand asset, teal assigned by domain table
+*/
+
+/* ── Tokens ──────────────────────────────────────────────────────────────── */
+:root {
+  --re-p:       #0F766E;   /* teal-700 — primary */
+  --re-p-dk:    #0D6B63;   /* teal-800 */
+  --re-p-lt:    #F0FDFA;   /* teal-50  */
+  --re-p-bd:    #99F6E4;   /* teal-200 */
+  --re-p-mid:   #0D9488;   /* teal-600 — accent/success */
+  --re-bg:      #F8FAFC;   /* slate-50  */
+  --re-card:    #FFFFFF;
+  --re-surf:    #F1F5F9;   /* slate-100 */
+  --re-text:    #0F172A;   /* slate-950 */
+  --re-muted:   #475569;   /* slate-600 */
+  --re-dim:     #94A3B8;   /* slate-400 */
+  --re-bd:      #E2E8F0;   /* slate-200 */
+  --re-warn:    #B45309;   /* amber-700  */
+  --re-err:     #DC2626;   /* red-600    */
+  --re-ok:      #15803D;   /* green-700  */
+  /* Radius scale — SKILL.md authored defaults */
+  --rr-btn:  6px;   /* rounded-md  — inputs & buttons */
+  --rr-card: 8px;   /* rounded-lg  — cards            */
+  --rr-xl:  12px;   /* rounded-xl  — modals           */
+  /* Typography */
+  --re-dis: 'Bricolage Grotesque', system-ui, sans-serif;
+  --re-bod: 'Inter', system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --re-p:    #2DD4BF;   /* teal-400 — passes 4.5:1 on dark bg */
+    --re-p-dk: #5EEAD4;
+    --re-p-lt: #042F2E;
+    --re-p-bd: #0F4B47;
+    --re-p-mid:#2DD4BF;
+    --re-bg:   #0F1419;   /* zinc-950 — per SKILL.md C8 fix */
+    --re-card: #1A2332;
+    --re-surf: #1E2D3D;
+    --re-text: #F8FAFC;
+    --re-muted:#94A3B8;
+    --re-dim:  #64748B;
+    --re-bd:   #263348;
+    --re-warn: #FCD34D;
+    --re-err:  #F87171;
+    --re-ok:   #4ADE80;
+  }
+}
+
+/* ── Page shell ──────────────────────────────────────────────────────────── */
+main { max-width: none; padding: 0; background: var(--re-bg); }
+.re-page {
+  display: flex; flex-direction: column;
+  height: calc(100dvh - 60px); overflow: hidden;
+  font-family: var(--re-bod); font-size: 13px; color: var(--re-text);
+}
+
+/* ── Toolbar ─────────────────────────────────────────────────────────────── */
+.re-toolbar {
+  display: flex; align-items: center; gap: 8px; padding: 8px 16px;
+  background: var(--re-card); border-bottom: 1px solid var(--re-bd);
+  flex-shrink: 0; flex-wrap: wrap; min-height: 48px;
+}
+.re-toolbar-title {
+  font-family: var(--re-dis); font-size: 15px; font-weight: 700;
+  color: var(--re-text); letter-spacing: -.02em;
+  display: flex; align-items: center; gap: 7px;
+}
+.re-toolbar-title svg { color: var(--re-p); flex-shrink: 0; }
+
+/* Status pill */
+.re-pill {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: 11px; font-weight: 500; padding: 2px 8px;
+  border-radius: 999px; border: 1px solid var(--re-bd);
+  color: var(--re-muted); background: var(--re-surf);
+  white-space: nowrap;
+}
+.re-pill.dirty { color: var(--re-warn); background: #FEF3C7; border-color: #FDE68A; }
+.re-pill.err   { color: var(--re-err);  background: #FEF2F2; border-color: #FECACA; }
+.re-pill.saved { color: var(--re-ok);   background: #F0FDF4; border-color: #BBF7D0; }
+
+.re-spacer { flex: 1; min-width: 0; }
+
+/* Toolbar buttons — rounded-md, shadow/color hover only (K3 fix) */
+.re-btn {
+  display: inline-flex; align-items: center; gap: 5px;
+  font: 500 12px var(--re-bod); cursor: pointer; padding: 5px 12px;
+  border-radius: var(--rr-btn); border: 1px solid var(--re-bd);
+  background: var(--re-card); color: var(--re-muted);
+  transition: border-color 150ms ease, box-shadow 150ms ease, color 150ms ease;
+  white-space: nowrap; text-decoration: none; line-height: 1.4;
+}
+.re-btn:hover {
+  border-color: var(--re-p); color: var(--re-p);
+  box-shadow: 0 1px 4px rgba(15,118,110,.12);
+  text-decoration: none;
+}
+.re-btn:focus-visible { outline: 2px solid var(--re-p); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  .re-btn { transition: none; }
+}
+
+.re-btn-save {
+  background: var(--re-p); color: #fff; border-color: var(--re-p); font-weight: 600;
+  padding: 5px 14px;
+}
+.re-btn-save:hover {
+  background: var(--re-p-dk); border-color: var(--re-p-dk); color: #fff;
+  box-shadow: 0 1px 6px rgba(15,118,110,.25);
+}
+.re-btn-save kbd {
+  font: 10px monospace; opacity: .7; background: rgba(255,255,255,.18);
+  border-radius: 3px; padding: 1px 4px; border: 1px solid rgba(255,255,255,.3);
+}
+
+/* ── Split body ──────────────────────────────────────────────────────────── */
+.re-body { display: flex; flex: 1; overflow: hidden; }
+
+/* Editor pane — takes all available space */
+.re-left {
+  flex: 1; min-width: 360px;
+  display: flex; flex-direction: column; overflow: hidden;
+  border-right: 1px solid var(--re-bd); background: var(--re-bg);
+}
+.re-config {
+  padding: 10px 12px 8px; border-bottom: 1px solid var(--re-bd);
+  background: var(--re-card); flex-shrink: 0;
+}
+.re-editor-scroll {
+  flex: 1; overflow-y: auto; padding: 8px 12px 24px;
+  overscroll-behavior: contain;
+}
+.re-editor-scroll::-webkit-scrollbar { width: 4px; }
+.re-editor-scroll::-webkit-scrollbar-thumb { background: var(--re-bd); border-radius: 2px; }
+
+/* Preview pane — narrow reference column */
+.re-right {
+  width: 280px; min-width: 200px; flex-shrink: 0;
+  display: flex; flex-direction: column; overflow: hidden;
+  background: #CBD5E1;
+}
+
+/* ── Preview bar ─────────────────────────────────────────────────────────── */
+.re-preview-bar {
+  padding: 5px 10px; background: var(--re-card);
+  border-bottom: 1px solid var(--re-bd);
+  display: flex; align-items: center; gap: 5px; flex-shrink: 0;
+}
+.re-pbar-label {
+  font: 700 10px var(--re-bod); color: var(--re-dim);
+  letter-spacing: .07em; text-transform: uppercase;
+}
+.re-tpl-badge {
+  font: 500 10.5px var(--re-bod); padding: 1px 7px;
+  border-radius: 999px; background: var(--re-p-lt);
+  color: var(--re-p); border: 1px solid var(--re-p-bd);
+}
+
+/* Zoom controls */
+.re-zoom { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+.re-zoom-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; border-radius: var(--rr-btn); cursor: pointer;
+  font-size: 14px; font-weight: 600; border: 1px solid var(--re-bd);
+  background: var(--re-card); color: var(--re-muted); line-height: 1; padding: 0;
+  transition: border-color 150ms ease, color 150ms ease;
+}
+.re-zoom-btn:hover { border-color: var(--re-p); color: var(--re-p); }
+.re-zoom-btn:disabled { opacity: .3; cursor: default; }
+.re-zoom-btn:focus-visible { outline: 2px solid var(--re-p); outline-offset: 1px; }
+@media (prefers-reduced-motion: reduce) { .re-zoom-btn { transition: none; } }
+.re-zoom-label {
+  font: 500 10.5px var(--re-bod); color: var(--re-muted);
+  min-width: 28px; text-align: center; user-select: none;
+}
+.re-zoom-fit { font-size: 10px; width: auto; padding: 0 5px; font-weight: 600; }
+
+/* Preview frame */
+.re-preview-frame { flex: 1; overflow: hidden; position: relative; background: #CBD5E1; }
+.re-preview-frame iframe {
+  position: absolute; top: 0; left: 0; border: 0;
+  background: #fff; display: block; transform-origin: top left;
+}
+
+/* Mobile */
+@media (max-width: 860px) {
+  .re-body { flex-direction: column; }
+  .re-left { min-width: 0; border-right: none; border-bottom: 1px solid var(--re-bd); height: 55dvh; }
+  .re-right { width: 100%; height: 45dvh; }
+}
+
+/* ── Template picker ─────────────────────────────────────────────────────── */
+.re-tmpl-label {
+  font: 700 10px var(--re-bod); color: var(--re-dim); letter-spacing: .07em;
+  text-transform: uppercase; margin-bottom: 7px;
+  display: flex; align-items: center; gap: 6px;
+}
+.re-tmpl-label::before,
+.re-tmpl-label::after { content: ""; flex: 1; height: 1px; background: var(--re-bd); }
+
+.re-tpls {
+  display: grid; grid-template-columns: repeat(4,1fr); gap: 6px; margin-bottom: 2px;
+}
+.re-tpl {
+  position: relative; cursor: pointer;
+  border-radius: var(--rr-card); border: 1.5px solid var(--re-bd);
+  overflow: hidden; background: var(--re-card);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+.re-tpl:hover { border-color: var(--re-p); box-shadow: 0 1px 4px rgba(15,118,110,.12); }
+.re-tpl:focus-visible { outline: 2px solid var(--re-p); outline-offset: 2px; border-color: var(--re-p); }
+.re-tpl.active {
+  border-color: var(--re-p);
+  box-shadow: 0 0 0 2px var(--re-p-lt), 0 1px 4px rgba(15,118,110,.12);
+}
+@media (prefers-reduced-motion: reduce) { .re-tpl { transition: none; } }
+
+.re-tpl-thumb {
+  background: #F8FAFC; height: 72px; padding: 5px;
+  display: flex; align-items: center; justify-content: center;
+}
+.re-tpl-thumb svg { width: 100%; height: 100%; display: block; }
+.re-tpl-info { padding: 5px 7px 6px; border-top: 1px solid var(--re-bd); }
+.re-tpl-info b { display: block; font: 600 11px var(--re-dis); color: var(--re-text); line-height: 1.3; }
+.re-tpl-info small { font: 400 10px var(--re-bod); color: var(--re-dim); line-height: 1.3; display: block; }
+.re-tpl.active .re-tpl-info { background: var(--re-p-lt); border-color: var(--re-p-bd); }
+.re-tpl.active .re-tpl-info b { color: var(--re-p); }
+
+.re-tpl-check {
+  position: absolute; top: 5px; right: 5px; width: 16px; height: 16px;
+  background: var(--re-p); border-radius: 999px;
+  display: flex; align-items: center; justify-content: center;
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+.re-tpl.active .re-tpl-check { opacity: 1; }
+.re-tpl-check svg { width: 9px; height: 9px; color: #fff; }
+@media (prefers-reduced-motion: reduce) { .re-tpl-check { transition: none; } }
+
+/* ── Track tabs — rounded-md, NOT pills (B3 fix) ─────────────────────────── */
+.re-track-label {
+  font: 700 10px var(--re-bod); color: var(--re-dim);
+  letter-spacing: .07em; text-transform: uppercase;
+  margin: 10px 0 6px;
+}
+.re-tracks { display: flex; gap: 4px; flex-wrap: wrap; }
+.re-track {
+  font: 500 11.5px var(--re-bod); cursor: pointer; padding: 3px 10px;
+  border-radius: var(--rr-btn); border: 1px solid var(--re-bd);
+  background: var(--re-card); color: var(--re-muted);
+  transition: border-color 150ms ease, background 150ms ease, color 150ms ease;
+  line-height: 1.4;
+}
+.re-track:hover { border-color: var(--re-p); color: var(--re-p); }
+.re-track:focus-visible { outline: 2px solid var(--re-p); outline-offset: 2px; }
+.re-track.on { background: var(--re-p); color: #fff; border-color: var(--re-p); }
+@media (prefers-reduced-motion: reduce) { .re-track { transition: none; } }
+
+/* ── Section accordions ──────────────────────────────────────────────────── */
+.re-sec {
+  background: var(--re-card); border: 1px solid var(--re-bd);
+  border-radius: var(--rr-card); margin-bottom: 5px;
+}
+.re-sec:has(input:focus-visible), .re-sec:has(textarea:focus-visible) {
+  border-color: var(--re-p);
+  box-shadow: 0 0 0 2px var(--re-p-lt);
+}
+.re-sec-head {
+  display: flex; align-items: center; gap: 8px; padding: 7px 10px;
+  cursor: pointer; list-style: none;
+  font: 600 12.5px var(--re-dis); color: var(--re-text);
+}
+.re-sec-head::-webkit-details-marker { display: none; }
+.re-caret {
+  width: 16px; height: 16px; display: flex; align-items: center;
+  justify-content: center; color: var(--re-dim); flex-shrink: 0;
+  transition: transform 150ms ease;
+}
+details[open] .re-caret { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .re-caret { transition: none; } }
+.re-sec-count {
+  margin-left: auto; font: 500 10.5px var(--re-bod); padding: 1px 7px;
+  border-radius: 999px; background: var(--re-p-lt); color: var(--re-p);
+  border: 1px solid var(--re-p-bd); white-space: nowrap;
+}
+.re-sec-body { padding: 0 8px 8px; }
+
+/* ── Item cards ──────────────────────────────────────────────────────────── */
+.re-item {
+  border: 1px solid var(--re-bd); border-radius: var(--rr-btn);
+  margin-top: 5px; background: var(--re-surf);
+}
+.re-item:focus-within {
+  border-color: var(--re-p);
+  box-shadow: 0 0 0 2px var(--re-p-lt);
+}
+.re-item.off { opacity: .4; }
+.re-item.off:focus-within { opacity: 1; }
+.re-item-head { display: flex; align-items: center; gap: 5px; padding: 5px 7px; }
+.re-item-title {
+  flex: 1; min-width: 0; font: 500 12px var(--re-dis); color: var(--re-text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+/* "On resume" toggle */
+.re-inc {
+  display: flex; align-items: center; gap: 4px;
+  font: 400 11px var(--re-bod); color: var(--re-muted); cursor: pointer;
+  padding: 1px 5px; border-radius: 4px; white-space: nowrap; flex-shrink: 0;
+  transition: background 150ms ease, color 150ms ease;
+}
+.re-inc:hover { background: var(--re-p-lt); color: var(--re-p); }
+.re-inc input { width: auto; margin: 0; cursor: pointer; accent-color: var(--re-p); }
+@media (prefers-reduced-motion: reduce) { .re-inc { transition: none; } }
+
+/* Icon buttons inside item cards */
+.re-ib {
+  display: inline-flex; align-items: center; justify-content: center;
+  font: 500 11px var(--re-bod); cursor: pointer;
+  width: 22px; height: 22px; border-radius: 4px;
+  border: 1px solid var(--re-bd); background: transparent;
+  color: var(--re-dim); flex-shrink: 0;
+  transition: border-color 150ms ease, background 150ms ease, color 150ms ease;
+}
+.re-ib:hover { border-color: var(--re-p); color: var(--re-p); background: var(--re-p-lt); }
+.re-ib:focus-visible { outline: 2px solid var(--re-p); outline-offset: 1px; }
+.re-ib.edit { width: auto; padding: 0 7px; }
+.re-ib.del:hover { border-color: var(--re-err); color: var(--re-err); background: #FEF2F2; }
+@media (prefers-reduced-motion: reduce) { .re-ib { transition: none; } }
+
+/* Expand/collapse */
+.re-item-fields { padding: 0 7px 7px; display: none; }
+.re-item.open .re-item-fields { display: grid; }
+
+.re-fields-grid { grid-template-columns: 1fr 1fr; gap: 0 8px; }
+.re-fields-grid .full { grid-column: 1 / -1; }
+.re-field-label {
+  display: block; font: 400 10.5px var(--re-bod); color: var(--re-muted);
+  margin: 7px 0 2px;
+}
+/* Inputs — rounded-md, no shadow (F2 fix) */
+.re-fields-grid input,
+.re-fields-grid textarea {
+  width: 100%; padding: 5px 8px; font: 400 12px var(--re-bod); color: var(--re-text);
+  background: var(--re-card); border: 1px solid var(--re-bd);
+  border-radius: var(--rr-btn);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+.re-fields-grid input:focus,
+.re-fields-grid textarea:focus {
+  outline: none; border-color: var(--re-p);
+  box-shadow: 0 0 0 2px var(--re-p-lt);
+}
+.re-fields-grid textarea { resize: vertical; min-height: 48px; line-height: 1.5; }
+@media (prefers-reduced-motion: reduce) {
+  .re-fields-grid input, .re-fields-grid textarea { transition: none; }
+}
+
+.re-used {
+  font: 400 10.5px var(--re-bod); color: var(--re-dim);
+  margin-top: 6px; display: flex; flex-wrap: wrap; gap: 3px; align-items: center;
+}
+/* Track badges — rounded-full only for semantic tags (SKILL.md authored defaults) */
+.re-track-badge {
+  font: 500 10px var(--re-bod); padding: 1px 6px;
+  border-radius: 999px; border: 1px solid transparent;
+}
+.re-track-badge.dev      { color: #1E40AF; background: #EFF6FF; border-color: #BFDBFE; }
+.re-track-badge.ai_ml   { color: #6B21A8; background: #FAF5FF; border-color: #E9D5FF; }
+.re-track-badge.data    { color: #0F766E; background: #F0FDFA; border-color: #99F6E4; }
+.re-track-badge.robotics{ color: #9D174D; background: #FFF1F2; border-color: #FECDD3; }
+.re-track-badge.startup { color: #92400E; background: #FFFBEB; border-color: #FDE68A; }
+
+.re-item-actions { display: flex; gap: 5px; align-items: center; margin-top: 6px; }
+
+/* ── Add button ──────────────────────────────────────────────────────────── */
+.re-add {
+  display: flex; align-items: center; justify-content: center; gap: 5px;
+  width: 100%; margin-top: 5px; padding: 6px;
+  border: 1px dashed var(--re-bd); border-radius: var(--rr-btn);
+  background: transparent; cursor: pointer;
+  font: 500 11.5px var(--re-bod); color: var(--re-muted);
+  transition: border-color 150ms ease, background 150ms ease, color 150ms ease;
+}
+.re-add:hover { border-color: var(--re-p); color: var(--re-p); background: var(--re-p-lt); }
+.re-add:focus-visible { outline: 2px solid var(--re-p); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .re-add { transition: none; } }
+
+/* ── Off-track hint ──────────────────────────────────────────────────────── */
+.re-off-hint {
+  font: 400 11px var(--re-bod); color: var(--re-dim);
+  padding: 5px 0 2px; display: flex; align-items: center; gap: 5px;
+}
+.re-off-hint::before { content: ""; flex: 1; height: 1px; background: var(--re-bd); }
+
+/* ── Summary textarea ────────────────────────────────────────────────────── */
+.re-summary-wrap textarea {
+  width: 100%; padding: 8px 10px; font: 400 12.5px var(--re-bod); color: var(--re-text);
+  background: var(--re-card); border: 1px solid var(--re-bd);
+  border-radius: var(--rr-btn); min-height: 72px; line-height: 1.6; resize: vertical;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+.re-summary-wrap textarea:focus {
+  outline: none; border-color: var(--re-p); box-shadow: 0 0 0 2px var(--re-p-lt);
+}
+@media (prefers-reduced-motion: reduce) { .re-summary-wrap textarea { transition: none; } }
+
+/* ── Header fields ───────────────────────────────────────────────────────── */
+.re-header-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; }
+.re-header-grid .full { grid-column: 1 / -1; }
+.re-header-grid label { display: block; font: 400 10.5px var(--re-bod); color: var(--re-muted); margin-bottom: 2px; }
+.re-header-grid input,
+.re-header-grid textarea {
+  width: 100%; padding: 6px 8px; font: 400 12.5px var(--re-bod); color: var(--re-text);
+  background: var(--re-surf); border: 1px solid var(--re-bd); border-radius: var(--rr-btn);
+  transition: border-color 150ms ease, box-shadow 150ms ease, background 150ms ease;
+}
+.re-header-grid input:focus,
+.re-header-grid textarea:focus {
+  outline: none; border-color: var(--re-p); background: var(--re-card);
+  box-shadow: 0 0 0 2px var(--re-p-lt);
+}
+.re-header-grid textarea { min-height: 60px; resize: vertical; line-height: 1.5; }
+@media (prefers-reduced-motion: reduce) {
+  .re-header-grid input, .re-header-grid textarea { transition: none; }
 </style>
 {% endblock %}
 {% block body %}
+<div class="re-page">
 
-<div class="rz-top">
-  <h1>Resume</h1>
-  <span id="status" class="rz-status">{% if source == 'seed' %}Loaded from your original PDFs, not saved yet{% elif source == 'template' %}Empty template, not saved yet{% else %}Saved{% endif %}</span>
-  <span class="spacer" style="flex:1"></span>
-  <button class="ghost" id="undoBtn" title="Restore the version before your last save">Undo last save</button>
-  <a class="btn ghost" id="dlBtn" href="#">Download saved PDF</a>
-  <button class="ok" id="saveBtn">Save <kbd id="save-shortcut">Ctrl+S</kbd></button>
-</div>
-<p class="sub" style="margin-top:-6px">
-  One master resume, five variants. Edit anything on the left and the preview updates as you type.
-  An item is shared by every variant it's ticked on, so fixing it once fixes it everywhere.
-  <b>Saved</b> changes are what gets attached to outreach emails for that track, and what the email drafter may cite.
-  Write <code>**text**</code> for bold. In bullet lists, put one bullet per line.
-</p>
+  <!-- ── Toolbar ───────────────────────────────────────────────────────── -->
+  <div class="re-toolbar">
+    <div class="re-toolbar-title">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>
+      </svg>
+      Resume Editor
+    </div>
+    <span id="status" class="re-pill" aria-live="polite">
+      {% if source == 'seed' %}Loaded from PDFs · unsaved
+      {% elif source == 'template' %}Empty template · unsaved
+      {% else %}Saved{% endif %}
+    </span>
+    <span class="re-spacer"></span>
+    <button class="re-btn" id="undoBtn" title="Restore the version before your last save">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M3 7v6h6"/><path d="M3 13C5.2 7.4 10.1 4 16 4a9 9 0 0 1 0 18c-4 0-7.4-2-9.4-5"/></svg>
+      Undo save
+    </button>
+    <a class="re-btn" id="dlBtn" href="#" title="Download saved PDF">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+      Download
+    </a>
+    <button class="re-btn re-btn-save" id="saveBtn">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+      Save
+      <kbd id="save-shortcut" aria-label="Keyboard shortcut">Ctrl+S</kbd>
+    </button>
+  </div><!-- .re-toolbar -->
 
-<div class="rz-tabs" id="tabs">
-  {% for t in tracks %}<button data-track="{{ t }}">{{ track_labels.get(t, t) }}</button>{% endfor %}
-</div>
+  <!-- ── Body ──────────────────────────────────────────────────────────── -->
+  <div class="re-body">
 
-<div class="rz-wrap">
-  <div class="rz-edit" id="editor"></div>
-  <div class="rz-preview"><iframe id="preview" title="Resume preview"></iframe></div>
-</div>
+    <!-- ── Left panel ──────────────────────────────────────────────────── -->
+    <div class="re-left">
 
-<script id="initial" type="application/json">{{ data | tojson }}</script>
+      <!-- Template + track config -->
+      <div class="re-config">
+
+        <!-- Template picker -->
+        <div class="re-tmpl-label">Template</div>
+        <div class="re-tpls" id="tmpl-cards" role="radiogroup" aria-label="Resume template">
+
+          <!-- Classic -->
+          <div class="re-tpl" data-tpl="classic" role="radio" tabindex="0" aria-label="Classic template">
+            <div class="re-tpl-thumb" aria-hidden="true">
+              <svg viewBox="0 0 100 128" fill="none">
+                <rect width="100" height="128" fill="#fff"/>
+                <rect x="20" y="9" width="60" height="4.5" rx="2.2" fill="#1E1B4B"/>
+                <rect x="16" y="16" width="68" height="2" rx="1" fill="#94A3B8"/>
+                <rect x="6" y="22" width="88" height=".8" rx=".4" fill="#1E1B4B"/>
+                <rect x="6" y="29" width="20" height="2.2" rx="1" fill="#334155"/>
+                <rect x="6" y="33" width="88" height=".5" rx=".25" fill="#CBD5E1"/>
+                <rect x="6" y="38" width="52" height="2" rx="1" fill="#334155"/>
+                <rect x="6" y="43" width="38" height="1.6" rx=".8" fill="#94A3B8"/>
+                <rect x="8" y="48" width="74" height="1.4" rx=".7" fill="#64748B"/>
+                <rect x="8" y="52" width="62" height="1.4" rx=".7" fill="#64748B"/>
+                <rect x="6" y="61" width="28" height="2.2" rx="1" fill="#334155"/>
+                <rect x="6" y="65" width="88" height=".5" rx=".25" fill="#CBD5E1"/>
+                <rect x="6" y="70" width="56" height="2" rx="1" fill="#334155"/>
+                <rect x="6" y="75" width="40" height="1.6" rx=".8" fill="#94A3B8"/>
+                <rect x="8" y="80" width="72" height="1.4" rx=".7" fill="#64748B"/>
+                <rect x="8" y="84" width="60" height="1.4" rx=".7" fill="#64748B"/>
+                <rect x="8" y="88" width="48" height="1.4" rx=".7" fill="#64748B"/>
+                <rect x="6" y="97" width="24" height="2.2" rx="1" fill="#334155"/>
+                <rect x="6" y="101" width="88" height=".5" rx=".25" fill="#CBD5E1"/>
+                <rect x="6" y="106" width="52" height="2" rx="1" fill="#334155"/>
+                <rect x="8" y="111" width="74" height="1.4" rx=".7" fill="#64748B"/>
+              </svg>
+            </div>
+            <div class="re-tpl-info">
+              <b>Classic</b><small>Academic serif</small>
+            </div>
+            <div class="re-tpl-check" aria-hidden="true">
+              <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="2,6 5,9 10,3"/></svg>
+            </div>
+          </div>
+
+          <!-- Modern -->
+          <div class="re-tpl" data-tpl="modern" role="radio" tabindex="0" aria-label="Modern template">
+            <div class="re-tpl-thumb" aria-hidden="true">
+              <svg viewBox="0 0 100 128" fill="none">
+                <rect width="100" height="128" fill="#fff"/>
+                <rect x="6" y="8" width="66" height="5.5" rx="2.5" fill="#312E81"/>
+                <rect x="6" y="17" width="82" height="2" rx="1" fill="#6B7280"/>
+                <rect x="0" y="23" width="100" height="2.5" fill="#4F46E5"/>
+                <rect x="6" y="31" width="26" height="2.2" rx="1" fill="#4F46E5"/>
+                <rect x="6" y="35" width="88" height=".8" rx=".4" fill="#818CF8" opacity=".5"/>
+                <rect x="6" y="40" width="54" height="2" rx="1" fill="#111827"/>
+                <rect x="6" y="45" width="38" height="1.6" rx=".8" fill="#6B7280"/>
+                <rect x="11" y="50" width="72" height="1.4" rx=".7" fill="#374151"/>
+                <rect x="6" y="50" width="3.5" height="1.4" rx=".7" fill="#4F46E5"/>
+                <rect x="11" y="54" width="60" height="1.4" rx=".7" fill="#374151"/>
+                <rect x="6" y="54" width="3.5" height="1.4" rx=".7" fill="#4F46E5"/>
+                <rect x="6" y="63" width="20" height="2.2" rx="1" fill="#4F46E5"/>
+                <rect x="6" y="67" width="88" height=".8" rx=".4" fill="#818CF8" opacity=".5"/>
+                <rect x="6" y="72" width="52" height="2" rx="1" fill="#111827"/>
+                <rect x="6" y="77" width="36" height="1.6" rx=".8" fill="#6B7280"/>
+                <rect x="11" y="82" width="68" height="1.4" rx=".7" fill="#374151"/>
+                <rect x="6" y="82" width="3.5" height="1.4" rx=".7" fill="#4F46E5"/>
+                <rect x="11" y="86" width="54" height="1.4" rx=".7" fill="#374151"/>
+                <rect x="6" y="86" width="3.5" height="1.4" rx=".7" fill="#4F46E5"/>
+                <rect x="6" y="95" width="16" height="2.2" rx="1" fill="#4F46E5"/>
+                <rect x="6" y="99" width="88" height=".8" rx=".4" fill="#818CF8" opacity=".5"/>
+                <rect x="6" y="104" width="88" height="1.6" rx=".8" fill="#6B7280"/>
+                <rect x="6" y="109" width="72" height="1.6" rx=".8" fill="#6B7280"/>
+              </svg>
+            </div>
+            <div class="re-tpl-info">
+              <b>Modern</b><small>Indigo accents</small>
+            </div>
+            <div class="re-tpl-check" aria-hidden="true">
+              <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="2,6 5,9 10,3"/></svg>
+            </div>
+          </div>
+
+          <!-- Leaflet -->
+          <div class="re-tpl" data-tpl="leaflet" role="radio" tabindex="0" aria-label="Leaflet template">
+            <div class="re-tpl-thumb" aria-hidden="true">
+              <svg viewBox="0 0 100 128" fill="none">
+                <rect width="100" height="128" fill="#fff"/>
+                <rect width="30" height="128" fill="#1E1B4B"/>
+                <rect x="3.5" y="11" width="23" height="4" rx="2" fill="#EDE9FE"/>
+                <rect x="3.5" y="18" width="23" height=".6" rx=".3" fill="#3730A3"/>
+                <rect x="3.5" y="22" width="13" height="1.8" rx=".9" fill="#A78BFA"/>
+                <rect x="3.5" y="26" width="21" height="1.6" rx=".8" fill="#C4B5FD" opacity=".9"/>
+                <rect x="3.5" y="30" width="18" height="1.6" rx=".8" fill="#C4B5FD" opacity=".8"/>
+                <rect x="3.5" y="34" width="20" height="1.6" rx=".8" fill="#C4B5FD" opacity=".7"/>
+                <rect x="3.5" y="40" width="23" height=".6" rx=".3" fill="#3730A3"/>
+                <rect x="3.5" y="44" width="13" height="1.8" rx=".9" fill="#A78BFA"/>
+                <rect x="3.5" y="48" width="20" height="1.6" rx=".8" fill="#C4B5FD" opacity=".7"/>
+                <rect x="3.5" y="52" width="17" height="1.6" rx=".8" fill="#C4B5FD" opacity=".6"/>
+                <rect x="3.5" y="56" width="21" height="1.6" rx=".8" fill="#C4B5FD" opacity=".6"/>
+                <rect x="3.5" y="60" width="15" height="1.6" rx=".8" fill="#C4B5FD" opacity=".5"/>
+                <rect x="35" y="11" width="28" height="2.2" rx="1" fill="#4F46E5"/>
+                <rect x="35" y="15" width="60" height=".7" rx=".35" fill="#818CF8" opacity=".5"/>
+                <rect x="35" y="20" width="48" height="2" rx="1" fill="#111827"/>
+                <rect x="35" y="25" width="34" height="1.6" rx=".8" fill="#6B7280"/>
+                <rect x="39" y="30" width="52" height="1.4" rx=".7" fill="#374151"/>
+                <rect x="39" y="34" width="44" height="1.4" rx=".7" fill="#374151"/>
+                <rect x="39" y="38" width="36" height="1.4" rx=".7" fill="#374151"/>
+                <rect x="35" y="47" width="24" height="2.2" rx="1" fill="#4F46E5"/>
+                <rect x="35" y="51" width="60" height=".7" rx=".35" fill="#818CF8" opacity=".5"/>
+                <rect x="35" y="56" width="46" height="2" rx="1" fill="#111827"/>
+                <rect x="35" y="61" width="30" height="1.6" rx=".8" fill="#6B7280"/>
+                <rect x="39" y="66" width="50" height="1.4" rx=".7" fill="#374151"/>
+                <rect x="39" y="70" width="40" height="1.4" rx=".7" fill="#374151"/>
+                <rect x="35" y="79" width="20" height="2.2" rx="1" fill="#4F46E5"/>
+                <rect x="35" y="83" width="60" height=".7" rx=".35" fill="#818CF8" opacity=".5"/>
+                <rect x="35" y="88" width="56" height="1.6" rx=".8" fill="#6B7280"/>
+                <rect x="35" y="93" width="44" height="1.6" rx=".8" fill="#6B7280"/>
+              </svg>
+            </div>
+            <div class="re-tpl-info">
+              <b>Leaflet</b><small>Dark sidebar</small>
+            </div>
+            <div class="re-tpl-check" aria-hidden="true">
+              <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="2,6 5,9 10,3"/></svg>
+            </div>
+          </div>
+
+          <!-- Minimal -->
+          <div class="re-tpl" data-tpl="minimal" role="radio" tabindex="0" aria-label="Minimal template">
+            <div class="re-tpl-thumb" aria-hidden="true">
+              <svg viewBox="0 0 100 128" fill="none">
+                <rect width="100" height="128" fill="#fff"/>
+                <rect x="11" y="12" width="58" height="5.5" rx="2.5" fill="#1A1A1A"/>
+                <rect x="11" y="21" width="76" height="2" rx="1" fill="#9CA3AF"/>
+                <rect x="11" y="30" width="78" height=".5" rx=".25" fill="#D1D5DB"/>
+                <rect x="11" y="40" width="18" height="1.8" rx=".9" fill="#9CA3AF"/>
+                <rect x="11" y="44" width="78" height=".4" rx=".2" fill="#E5E7EB"/>
+                <rect x="11" y="51" width="52" height="2.2" rx="1" fill="#222"/>
+                <rect x="11" y="57" width="34" height="1.6" rx=".8" fill="#9CA3AF"/>
+                <rect x="16" y="63" width="66" height="1.6" rx=".8" fill="#555"/>
+                <rect x="16" y="68" width="54" height="1.6" rx=".8" fill="#555"/>
+                <rect x="11" y="79" width="14" height="1.8" rx=".9" fill="#9CA3AF"/>
+                <rect x="11" y="83" width="78" height=".4" rx=".2" fill="#E5E7EB"/>
+                <rect x="11" y="90" width="54" height="2.2" rx="1" fill="#222"/>
+                <rect x="11" y="96" width="36" height="1.6" rx=".8" fill="#9CA3AF"/>
+                <rect x="16" y="102" width="62" height="1.6" rx=".8" fill="#555"/>
+                <rect x="16" y="107" width="50" height="1.6" rx=".8" fill="#555"/>
+              </svg>
+            </div>
+            <div class="re-tpl-info">
+              <b>Minimal</b><small>Swiss clean</small>
+            </div>
+            <div class="re-tpl-check" aria-hidden="true">
+              <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="2,6 5,9 10,3"/></svg>
+            </div>
+          </div>
+
+        </div><!-- .re-tpls -->
+
+        <!-- Track selector -->
+        <div class="re-track-label">Track variant</div>
+        <div class="re-tracks" id="tracks" role="tablist">
+          {% for t in tracks %}
+          <button class="re-track" data-track="{{ t }}" role="tab">{{ track_labels.get(t, t) }}</button>
+          {% endfor %}
+        </div>
+
+      </div><!-- .re-config -->
+
+      <!-- Editor scroll area -->
+      <div class="re-editor-scroll" id="editor"></div>
+
+    </div><!-- .re-left -->
+
+    <!-- ── Preview pane ─────────────────────────────────────────────────── -->
+    <div class="re-right">
+      <div class="re-preview-bar">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+        <span class="re-pbar-label">Preview</span>
+        <span class="re-tpl-badge" id="tpl-badge">Classic</span>
+        <div class="re-zoom" role="group" aria-label="Zoom controls">
+          <button class="re-zoom-btn" id="zoomOut" title="Zoom out" aria-label="Zoom out">−</button>
+          <span class="re-zoom-label" id="zoomLabel" aria-live="polite">60%</span>
+          <button class="re-zoom-btn" id="zoomIn"  title="Zoom in"  aria-label="Zoom in">+</button>
+          <button class="re-zoom-btn re-zoom-fit" id="zoomFit" title="Fit page" aria-label="Fit to pane">Fit</button>
+        </div>
+      </div>
+      <div class="re-preview-frame">
+        <iframe id="preview" title="Resume preview"></iframe>
+      </div>
+    </div>
+
+  </div><!-- .re-body -->
+</div><!-- .re-page -->
+
+<!-- Data -->
+<script id="initial"  type="application/json">{{ data             | tojson }}</script>
+<script id="tpl-list" type="application/json">{{ resume_templates | tojson }}</script>
+
 <script>
-const LABELS = {{ track_labels | tojson }};
-const TRACKS = {{ tracks | tojson }};
-let data = JSON.parse(document.getElementById("initial").textContent);
+/* ── Boot ─────────────────────────────────────────────────────────────────── */
+const LABELS    = {{ track_labels | tojson }};
+const TRACKS    = {{ tracks       | tojson }};
+const TEMPLATES = JSON.parse(document.getElementById("tpl-list").textContent);
+const TPL_NAMES = { classic:"Classic", modern:"Modern", leaflet:"Leaflet", minimal:"Minimal" };
+
+let data  = JSON.parse(document.getElementById("initial").textContent);
 let track = TRACKS[0];
 let dirty = false;
 const openItems = new Set();
 
-// Section definitions: fields per item, and how to title a card.
-const SECTIONS = [
-  {key: "education", one: "education", label: "Education", title: i => i.degree,
-   fields: [["degree", "Degree (e.g. **Bachelor of Technology** (AI ML))", "full"], ["school", "School"],
-            ["location", "Location"], ["dates", "Dates"], ["grade", "Grade (leave empty to hide)"]]},
-  {key: "experience", one: "internship / job", label: "Internships / Work experience", title: i => `${i.title || ""} · ${i.org || ""}`,
-   fields: [["title", "Role"], ["org", "Company"], ["dates", "Dates"], ["location", "Location"],
-            ["bullets", "Bullets (one per line)", "full", "lines"]]},
-  {key: "projects", one: "project", label: "Projects", title: i => i.name,
-   fields: [["name", "Project name"], ["date", "Date"],
-            ["links", "Links (one per line: Label | URL)", "full", "links"],
-            ["bullets", "Bullets (one per line)", "full", "lines"]]},
-  {key: "certifications", one: "certification", label: "Certifications", title: i => i.title,
-   fields: [["title", "Title"], ["issuer", "Issuer"], ["date", "Date"], ["url", "Link URL"],
-            ["description", "Description", "full", "text"]]},
-  {key: "skills", one: "skill row", label: "Skills", title: i => i.category,
-   fields: [["category", "Category"], ["items", "Skills", "full", "text"]]},
-  {key: "activities", one: "activity", label: "Extra-curricular activities", title: i => (i.text || "").replace(/\*\*/g, ""),
-   fields: [["text", "Bullet", "full", "text"], ["detail", "Second line (optional)", "full"]]},
-];
+const $  = id => document.getElementById(id);
+const esc = s  => String(s??'').replace(/[&<>"]/g, c =>
+  ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const sel  = key => (data.tracks[track][key] ||= []);
+const nid  = key => key.slice(0,4) + "-" + Math.random().toString(36).slice(2,8);
 
-const $ = id => document.getElementById(id);
-const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-const sel = key => (data.tracks[track][key] ||= []);
-const newId = key => key.slice(0, 4) + "-" + Math.random().toString(36).slice(2, 8);
-
-function setStatus(text, cls) { const s = $("status"); s.textContent = text; s.className = "rz-status " + (cls || ""); }
-function markDirty() { dirty = true; setStatus("Unsaved changes", "dirty"); schedulePreview(); }
-
-// ── Rendering the editor ──────────────────────────────────────────────
-function fieldValue(item, name, kind) {
-  if (kind === "lines") return (item[name] || []).join("\n");
-  if (kind === "links") return (item[name] || []).map(l => `${l.label} | ${l.url}`).join("\n");
-  return item[name] || "";
+/* ── Status ──────────────────────────────────────────────────────────────── */
+function setStatus(text, cls) {
+  const s = $("status");
+  s.textContent = text;
+  s.className = "re-pill " + (cls||"");
+}
+function markDirty() {
+  dirty = true;
+  setStatus("Unsaved changes", "dirty");
+  schedulePreview();
 }
 
-function parseField(raw, kind) {
-  if (kind === "lines") return raw.split("\n").map(s => s.trim()).filter(Boolean);
-  if (kind === "links") return raw.split("\n").map(s => s.trim()).filter(Boolean).map(line => {
-    const [label, ...rest] = line.split("|");
-    return {label: label.trim(), url: rest.join("|").trim()};
+/* ── Template picker (GSAP stagger — UI/UX Pro Max motion guidance) ────── */
+function initTplPicker() {
+  if (!data.template || !TEMPLATES.includes(data.template)) data.template = "classic";
+
+  const cards = document.querySelectorAll(".re-tpl");
+  cards.forEach(c => {
+    c.classList.toggle("active", c.dataset.tpl === data.template);
+    c.addEventListener("click", () => selectTpl(c.dataset.tpl));
+    c.addEventListener("keydown", e => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectTpl(c.dataset.tpl); }
+    });
+  });
+  updateTplBadge();
+
+  // GSAP stagger — from skill: back.out(1.4), 0.06s each
+  if (window.gsap) {
+    const motionOK = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (motionOK) {
+      gsap.from(".re-tpl", {
+        opacity: 0, scale: 0.90, y: 10, duration: 0.35,
+        stagger: { each: 0.06, from: "start" },
+        ease: "back.out(1.4)"
+      });
+    }
+  }
+}
+
+function selectTpl(tpl) {
+  data.template = tpl;
+  document.querySelectorAll(".re-tpl").forEach(c =>
+    c.classList.toggle("active", c.dataset.tpl === tpl));
+  updateTplBadge();
+  markDirty();
+}
+function updateTplBadge() {
+  const badge = $("tpl-badge");
+  if (badge) badge.textContent = TPL_NAMES[data.template] || data.template;
+}
+
+/* ── Sections definition ─────────────────────────────────────────────────── */
+const SECTIONS = [
+  { key:"education", one:"education", label:"Education", title: i => i.degree,
+    fields:[["degree","Degree (e.g. **B.Tech** in Computer Science)","full"],
+            ["school","University / College"],["location","Location"],["dates","Dates"],
+            ["grade","Grade / GPA (leave blank to hide)"]] },
+  { key:"experience", one:"role", label:"Experience", title: i => [i.title,i.org].filter(Boolean).join(" · "),
+    fields:[["title","Role / Title"],["org","Company"],["dates","Dates"],["location","Location"],
+            ["bullets","Bullet points (one per line)","full","lines"]] },
+  { key:"projects", one:"project", label:"Projects", title: i => i.name,
+    fields:[["name","Project name"],["date","Date"],
+            ["links","Links (one per line: Label | URL)","full","links"],
+            ["bullets","Bullet points (one per line)","full","lines"]] },
+  { key:"certifications", one:"certification", label:"Certifications", title: i => i.title,
+    fields:[["title","Title"],["issuer","Issuer"],["date","Date"],["url","Link URL"],
+            ["description","Description","full","text"]] },
+  { key:"skills", one:"skill row", label:"Skills", title: i => i.category,
+    fields:[["category","Category (e.g. Languages)"],["items","Skills","full","text"]] },
+  { key:"activities", one:"activity", label:"Activities", title: i => (i.text||"").replace(/\*\*/g,""),
+    fields:[["text","Line 1","full","text"],["detail","Line 2 (optional)","full"]] },
+];
+
+function fval(item, name, kind) {
+  if (kind === "lines") return (item[name]||[]).join("\n");
+  if (kind === "links") return (item[name]||[]).map(l=>`${l.label} | ${l.url}`).join("\n");
+  return item[name] || "";
+}
+function fparse(raw, kind) {
+  if (kind === "lines") return raw.split("\n").map(s=>s.trim()).filter(Boolean);
+  if (kind === "links") return raw.split("\n").map(s=>s.trim()).filter(Boolean).map(line=>{
+    const [label,...rest]=line.split("|");
+    return {label:label.trim(),url:rest.join("|").trim()};
   });
   return raw;
 }
-
-const cardTitle = (sec, item) => (sec.title(item) || "").replace(/\*\*/g, "").replace(/^[\s·]+|[\s·]+$/g, "") || "(untitled)";
+const ctitle = (sec, item) =>
+  (sec.title(item)||"").replace(/\*\*/g,"").replace(/^[\s·]+|[\s·]+$/g,"") || "(untitled)";
 
 function usedOn(key, id) {
-  return TRACKS.filter(t => (data.tracks[t][key] || []).includes(id));
+  return TRACKS.filter(t => (data.tracks[t][key]||[]).includes(id));
 }
 
+/* ── Item card HTML ──────────────────────────────────────────────────────── */
 function itemCard(sec, item, included) {
-  const open = openItems.has(item.id);
-  const used = usedOn(sec.key, item.id).map(t => `<span class="tag ${t}">${esc(LABELS[t] || t)}</span>`).join(" ");
-  const fields = sec.fields.map(([name, label, cls, kind]) => {
-    const v = esc(fieldValue(item, name, kind));
-    const rows = kind === "lines" ? Math.max(3, (item[name] || []).length + 1) : 3;
-    const input = kind ? `<textarea data-f="${name}" data-k="${kind}" rows="${rows}">${v}</textarea>`
-                       : `<input type="text" data-f="${name}" value="${v}">`;
-    return `<div class="${cls || ""}"><label>${label}</label>${input}</div>`;
+  const open  = openItems.has(item.id);
+  const used  = usedOn(sec.key, item.id);
+  const badges = used.map(t =>
+    `<span class="re-track-badge ${t}">${esc(LABELS[t]||t)}</span>`).join("");
+  const fields = sec.fields.map(([name,label,cls,kind]) => {
+    const v    = esc(fval(item, name, kind));
+    const rows = kind==="lines" ? Math.max(3,(item[name]||[]).length+1) : 3;
+    const inp  = kind
+      ? `<textarea data-f="${name}" data-k="${kind}" rows="${rows}" aria-label="${esc(label)}">${v}</textarea>`
+      : `<input type="text" data-f="${name}" value="${v}" aria-label="${esc(label)}">`;
+    return `<div class="${cls||""}"><label class="re-field-label">${label}</label>${inp}</div>`;
   }).join("");
-  return `<div class="rz-item ${included ? "" : "off"} ${open ? "open" : ""}" data-key="${sec.key}" data-id="${esc(item.id)}">
-    <div class="rz-item-head">
-      <label class="inc" title="Show this on the ${esc(LABELS[track])} resume"><input type="checkbox" data-act="toggle" ${included ? "checked" : ""}> on this resume</label>
-      <span class="t">${esc(cardTitle(sec, item))}</span>
-      ${included ? `<button class="ib" data-act="up" title="Move up">&#8593;</button><button class="ib" data-act="down" title="Move down">&#8595;</button>` : ""}
-      <button class="ib" data-act="expand">${open ? "Close" : "Edit"}</button>
+  return `
+<div class="re-item ${included?"":"off"} ${open?"open":""}" data-key="${sec.key}" data-id="${esc(item.id)}">
+  <div class="re-item-head">
+    <label class="re-inc" title="Include on the ${esc(LABELS[track])} resume">
+      <input type="checkbox" data-act="toggle" ${included?"checked":""} aria-label="Include on ${esc(LABELS[track])} resume">
+      On resume
+    </label>
+    <span class="re-item-title">${esc(ctitle(sec,item))}</span>
+    ${included?`
+      <button class="re-ib" data-act="up"   title="Move up"   aria-label="Move up">↑</button>
+      <button class="re-ib" data-act="down" title="Move down" aria-label="Move down">↓</button>`:""}
+    <button class="re-ib edit" data-act="expand" aria-expanded="${open}">${open?"Close":"Edit"}</button>
+  </div>
+  <div class="re-item-fields re-fields-grid">
+    ${fields}
+    <div class="full re-used">
+      <span>Used on:</span>
+      ${badges || '<span style="color:var(--re-muted-2);font-size:11px">no resume yet</span>'}
     </div>
-    <div class="rz-fields collapsed-hide">${fields}
-      <div class="full rz-used">Used on: ${used || "no resume yet"}</div>
-      <div class="full row" style="margin-top:8px">
-        <button class="ib" data-act="dup" title="Copy this item, e.g. to reword it for one track only">Duplicate</button>
-        <button class="ib del" data-act="del">Delete everywhere</button>
-      </div>
+    <div class="full re-item-actions">
+      <button class="re-ib edit" data-act="dup"  title="Duplicate this item">Duplicate</button>
+      <button class="re-ib del"  data-act="del"  title="Delete from every resume">Delete everywhere</button>
     </div>
-  </div>`;
+  </div>
+</div>`;
 }
 
+/* ── Render editor ───────────────────────────────────────────────────────── */
 function renderEditor() {
-  const t = data.tracks[track];
-  const links = (data.links || []).map(l => `${l.label} | ${l.url}`).join("\n");
+  const t     = data.tracks[track];
+  const links = (data.links||[]).map(l=>`${l.label} | ${l.url}`).join("\n");
+
   let html = `
-  <details class="rz-sec" open><summary>Header</summary><div class="rz-body rz-fields">
-    <div class="full"><label>Name</label><input type="text" data-top="name" value="${esc(data.name)}"></div>
-    <div><label>Phone <span class="muted">(never on emailed resumes)</span></label><input type="text" data-top="phone" value="${esc(data.phone)}"></div>
-    <div><label>Email</label><input type="text" data-top="email" value="${esc(data.email)}"></div>
-    <div class="full"><label>Header links (one per line: Label | URL) <span class="muted">the only profile links emails may contain</span></label><textarea data-top="links" rows="5">${esc(links)}</textarea></div>
-  </div></details>
-  <details class="rz-sec" open><summary>Professional summary <span class="count">for ${esc(LABELS[track])} only</span></summary><div class="rz-body">
-    <textarea data-top="summary" rows="7">${esc(data.summaries[track] || "")}</textarea>
-  </div></details>`;
+<details class="re-sec" open>
+  <summary class="re-sec-head">
+    <span class="re-caret" aria-hidden="true">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="9 18 15 12 9 6"/></svg>
+    </span>
+    Header
+  </summary>
+  <div class="re-sec-body">
+    <div class="re-header-grid">
+      <div class="full"><label>Full name</label>
+        <input type="text" data-top="name" value="${esc(data.name)}" aria-label="Full name"></div>
+      <div><label>Phone <span style="color:var(--re-muted-2);font-size:10.5px">(hidden on emailed PDFs)</span></label>
+        <input type="text" data-top="phone" value="${esc(data.phone)}" aria-label="Phone"></div>
+      <div><label>Email</label>
+        <input type="text" data-top="email" value="${esc(data.email)}" aria-label="Email"></div>
+      <div class="full"><label>Links <span style="color:var(--re-muted-2);font-size:10.5px">(one per line: Label | URL — only these appear in emails)</span></label>
+        <textarea data-top="links" rows="4" aria-label="Links">${esc(links)}</textarea></div>
+    </div>
+  </div>
+</details>
+
+<details class="re-sec" open>
+  <summary class="re-sec-head">
+    <span class="re-caret" aria-hidden="true">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="9 18 15 12 9 6"/></svg>
+    </span>
+    Summary
+    <span class="re-sec-count">${esc(LABELS[track])}</span>
+  </summary>
+  <div class="re-sec-body re-summary-wrap">
+    <textarea data-top="summary" rows="5" aria-label="Professional summary for ${esc(LABELS[track])}">${esc(data.summaries[track]||"")}</textarea>
+  </div>
+</details>`;
+
   for (const sec of SECTIONS) {
-    const items = data[sec.key] || [];
-    const byId = Object.fromEntries(items.map(i => [i.id, i]));
-    const onIds = (t[sec.key] || []).filter(id => byId[id]);
-    const off = items.filter(i => !onIds.includes(i.id));
-    html += `<details class="rz-sec" open data-sec="${sec.key}"><summary>${sec.label}
-      <span class="count">${onIds.length} on this resume · ${items.length} total</span></summary><div class="rz-body">
-      ${onIds.map(id => itemCard(sec, byId[id], true)).join("")}
-      ${off.length ? `<p class="hint" style="margin-top:12px">Not on this resume (tick to add):</p>` : ""}
-      ${off.map(i => itemCard(sec, i, false)).join("")}
-      <button class="add" data-add="${sec.key}">+ Add ${sec.one}</button>
-    </div></details>`;
+    const items  = data[sec.key] || [];
+    const byId   = Object.fromEntries(items.map(i=>[i.id,i]));
+    const onIds  = (t[sec.key]||[]).filter(id => byId[id]);
+    const off    = items.filter(i => !onIds.includes(i.id));
+    html += `
+<details class="re-sec" open data-sec="${sec.key}">
+  <summary class="re-sec-head">
+    <span class="re-caret" aria-hidden="true">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="9 18 15 12 9 6"/></svg>
+    </span>
+    ${sec.label}
+    <span class="re-sec-count">${onIds.length} / ${items.length}</span>
+  </summary>
+  <div class="re-sec-body">
+    ${onIds.map(id => itemCard(sec, byId[id], true)).join("")}
+    ${off.length ? `<div class="re-off-hint">Not on this resume — tick to add</div>` : ""}
+    ${off.map(i => itemCard(sec, i, false)).join("")}
+    <button class="re-add" data-add="${sec.key}" aria-label="Add ${sec.one}">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      Add ${sec.one}
+    </button>
+  </div>
+</details>`;
   }
-  // Keep which sections are collapsed across re-renders.
-  const closed = [...document.querySelectorAll(".rz-sec[data-sec]:not([open])")].map(d => d.dataset.sec);
+
+  // Preserve open/closed state across re-renders
+  const closed = [...document.querySelectorAll(".re-sec[data-sec]:not([open])")].map(d=>d.dataset.sec);
   $("editor").innerHTML = html;
-  closed.forEach(k => { const d = document.querySelector(`.rz-sec[data-sec="${k}"]`); if (d) d.open = false; });
-  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.track === track));
-  $("dlBtn").href = `/resume/${track}.pdf`;
+  closed.forEach(k => {
+    const d = document.querySelector(`.re-sec[data-sec="${k}"]`);
+    if (d) d.open = false;
+  });
+
+  // Sync track buttons
+  document.querySelectorAll(".re-track").forEach(b =>
+    b.classList.toggle("on", b.dataset.track === track));
 }
 
-// ── Editing ───────────────────────────────────────────────────────────
-function findItem(el) {
-  const card = el.closest(".rz-item");
-  if (!card) return {};
-  const key = card.dataset.key;
-  return {card, key, id: card.dataset.id, item: data[key].find(i => i.id === card.dataset.id)};
-}
-
+/* ── Event delegation ────────────────────────────────────────────────────── */
 $("editor").addEventListener("input", e => {
   const el = e.target;
   if (el.dataset.top) {
     const f = el.dataset.top;
-    if (f === "summary") data.summaries[track] = el.value;
-    else if (f === "links") data.links = parseField(el.value, "links");
-    else data[f] = el.value;
+    if (f === "summary")    data.summaries[track] = el.value;
+    else if (f === "links") data.links = fparse(el.value, "links");
+    else                    data[f] = el.value;
     return markDirty();
   }
   if (el.dataset.f) {
-    const {card, key, item} = findItem(el);
+    const card = el.closest(".re-item");
+    if (!card) return;
+    const item = data[card.dataset.key].find(i => i.id === card.dataset.id);
     if (!item) return;
-    item[el.dataset.f] = parseField(el.value, el.dataset.k);
-    const sec = SECTIONS.find(s => s.key === key);
-    card.querySelector(".t").textContent = cardTitle(sec, item);
+    item[el.dataset.f] = fparse(el.value, el.dataset.k);
+    // Update title live without full re-render
+    const sec = SECTIONS.find(s => s.key === card.dataset.key);
+    card.querySelector(".re-item-title").textContent = ctitle(sec, item);
     markDirty();
   }
 });
 
 $("editor").addEventListener("click", e => {
-  const addKey = e.target.dataset.add;
+  const addKey = e.target.closest("[data-add]")?.dataset.add;
   if (addKey) {
-    const item = {id: newId(addKey)};
-    SECTIONS.find(s => s.key === addKey).fields.forEach(([n, , , k]) => item[n] = (k === "lines" || k === "links") ? [] : "");
+    const item = { id: nid(addKey) };
+    SECTIONS.find(s=>s.key===addKey).fields.forEach(([n,,,k]) =>
+      item[n] = (k==="lines"||k==="links") ? [] : "");
     data[addKey].push(item);
     sel(addKey).push(item.id);
     openItems.add(item.id);
     renderEditor(); markDirty();
-    const card = document.querySelector(`.rz-item[data-id="${item.id}"]`);
-    card?.scrollIntoView({block: "center"}); card?.querySelector("input,textarea")?.focus();
+    const card = document.querySelector(`.re-item[data-id="${item.id}"]`);
+    card?.scrollIntoView({ block:"nearest" });
+    card?.querySelector("input,textarea")?.focus();
     return;
   }
-  const act = e.target.dataset.act;
-  if (!act) return;
-  const {key, id, item} = findItem(e.target);
+  const btn = e.target.closest("[data-act]");
+  if (!btn) return;
+  const act  = btn.dataset.act;
+  const card = btn.closest(".re-item");
+  if (!card) return;
+  const key  = card.dataset.key;
+  const id   = card.dataset.id;
+  const item = data[key].find(i => i.id === id);
   if (!item) return;
   const list = sel(key);
-  const i = list.indexOf(id);
-  if (act === "expand") { openItems.has(id) ? openItems.delete(id) : openItems.add(id); renderEditor(); return; }
-  if (act === "toggle") { if (e.target.checked) list.push(id); else list.splice(i, 1); }
-  else if (act === "up" && i > 0) [list[i - 1], list[i]] = [list[i], list[i - 1]];
-  else if (act === "down" && i >= 0 && i < list.length - 1) [list[i + 1], list[i]] = [list[i], list[i + 1]];
-  else if (act === "dup") {
+  const i    = list.indexOf(id);
+
+  if (act === "expand") {
+    openItems.has(id) ? openItems.delete(id) : openItems.add(id);
+    renderEditor(); return;
+  }
+  if (act === "toggle")  { e.target.checked ? list.push(id) : list.splice(i,1); }
+  else if (act==="up"   && i>0)                     { [list[i-1],list[i]]=[list[i],list[i-1]]; }
+  else if (act==="down" && i>=0 && i<list.length-1) { [list[i+1],list[i]]=[list[i],list[i+1]]; }
+  else if (act==="dup") {
     const copy = JSON.parse(JSON.stringify(item));
-    copy.id = newId(key);
-    data[key].splice(data[key].indexOf(item) + 1, 0, copy);
-    // The copy replaces the original on THIS resume only.
-    if (i >= 0) list.splice(i, 1, copy.id); else list.push(copy.id);
+    copy.id = nid(key);
+    data[key].splice(data[key].indexOf(item)+1, 0, copy);
+    if (i>=0) list.splice(i, 1, copy.id); else list.push(copy.id);
     openItems.add(copy.id);
   }
-  else if (act === "del") {
-    const where = usedOn(key, id).map(t => LABELS[t] || t).join(", ");
-    if (where && !window.confirm(`Delete this from every resume (${where})?`)) return;
-    data[key] = data[key].filter(x => x.id !== id);
-    TRACKS.forEach(t => { data.tracks[t][key] = (data.tracks[t][key] || []).filter(x => x !== id); });
+  else if (act==="del") {
+    const where = usedOn(key,id).map(t=>LABELS[t]||t).join(", ");
+    if (where && !window.confirm(`Delete from every resume (${where})?`)) return;
+    data[key] = data[key].filter(x=>x.id!==id);
+    TRACKS.forEach(t => { data.tracks[t][key]=(data.tracks[t][key]||[]).filter(x=>x!==id); });
   }
   else return;
   renderEditor(); markDirty();
 });
 
-$("tabs").addEventListener("click", e => {
-  const t = e.target.closest("button")?.dataset.track;
-  if (!t || t === track) return;
-  track = t; renderEditor(); refreshPreview();
+$("tracks").addEventListener("click", e => {
+  const btn = e.target.closest(".re-track");
+  if (!btn || btn.dataset.track === track) return;
+  track = btn.dataset.track;
+  renderEditor(); refreshPreview();
 });
 
-// ── Preview ───────────────────────────────────────────────────────────
-let previewTimer = null, previewSeq = 0, lastUrl = null;
-function schedulePreview() { clearTimeout(previewTimer); previewTimer = setTimeout(refreshPreview, 450); }
+/* ── Zoom ────────────────────────────────────────────────────────────────── */
+// Zoom levels: 30 … 150 in steps of 10
+const ZOOM_MIN = 30, ZOOM_MAX = 150, ZOOM_STEP = 10;
+let zoom = 60; // default: page fits comfortably in the narrow pane
+
+function applyZoom() {
+  const frame = $("preview");
+  const wrap  = frame.parentElement; // .re-preview-frame
+  const cw    = wrap.clientWidth;
+  const ch    = wrap.clientHeight;
+  const z     = zoom / 100;
+
+  // Size the iframe to the inverse of zoom so it fills the visible area at z
+  const iw = Math.round(cw / z);
+  const ih = Math.round(ch / z);
+  frame.style.width  = iw + "px";
+  frame.style.height = ih + "px";
+  frame.style.transform = `scale(${z})`;
+  frame.style.transformOrigin = "top left";
+
+  $("zoomLabel").textContent = zoom + "%";
+  $("zoomOut").disabled = zoom <= ZOOM_MIN;
+  $("zoomIn").disabled  = zoom >= ZOOM_MAX;
+}
+
+function setZoom(val) {
+  zoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, val));
+  applyZoom();
+}
+
+function fitZoom() {
+  // Calculate the zoom that makes the letter page (612pt ≈ 816px at 96dpi)
+  // fit the pane width, capped at 100%
+  const paneW = $("preview").parentElement.clientWidth;
+  const natural = 816; // approx letter width in CSS pixels at 96dpi
+  const fit = Math.floor((paneW / natural) * 100 / ZOOM_STEP) * ZOOM_STEP;
+  setZoom(Math.max(ZOOM_MIN, Math.min(100, fit)));
+}
+
+$("zoomOut").addEventListener("click", () => setZoom(zoom - ZOOM_STEP));
+$("zoomIn").addEventListener("click",  () => setZoom(zoom + ZOOM_STEP));
+$("zoomFit").addEventListener("click", fitZoom);
+
+// Re-apply zoom whenever the pane resizes
+const rzObs = new ResizeObserver(() => applyZoom());
+rzObs.observe($("preview").parentElement);
+
+/* ── Live preview ────────────────────────────────────────────────────────── */
+let previewTimer=null, previewSeq=0, lastUrl=null;
+function schedulePreview() {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(refreshPreview, 500);
+}
 
 async function refreshPreview() {
   const seq = ++previewSeq;
   try {
     const r = await fetch(`/resume/preview?track=${track}`, {
-      method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(data)});
-    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+      method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(data)
+    });
+    if (!r.ok) throw new Error((await r.json().catch(()=>({}))).error || r.statusText);
     const blob = await r.blob();
-    if (seq !== previewSeq) return;  // a newer render is on its way
+    if (seq !== previewSeq) return;
     const url = URL.createObjectURL(blob);
     $("preview").src = url + "#toolbar=0&navpanes=0&view=FitH";
-    if (lastUrl) setTimeout(() => URL.revokeObjectURL(lastUrl), 2000);
+    if (lastUrl) setTimeout(()=>URL.revokeObjectURL(lastUrl), 2000);
     lastUrl = url;
-  } catch (err) {
-    setStatus("Preview failed: " + err.message, "err");
+    // Keep zoom consistent after re-render
+    $("preview").onload = () => applyZoom();
+  } catch(err) {
+    setStatus("Preview error: " + err.message, "err");
   }
 }
 
-if (/Mac/.test(navigator.platform)) document.getElementById("save-shortcut").textContent = "⌘S";
+/* ── Save / undo ─────────────────────────────────────────────────────────── */
+if (/Mac/.test(navigator.platform)) $("save-shortcut").textContent = "⌘S";
 
-// ── Save / undo ───────────────────────────────────────────────────────
 async function save() {
-  setStatus("Saving...");
+  setStatus("Saving…", "");
   try {
-    const r = await fetch("/resume/save", {method: "POST", headers: {"Content-Type": "application/json"},
-                                           body: JSON.stringify(data)});
-    const out = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(out.error || out.detail || r.statusText);
-    data = out.data; dirty = false;
-    setStatus("Saved " + new Date().toLocaleTimeString(), "");
+    const r   = await fetch("/resume/save",{method:"POST",
+      headers:{"Content-Type":"application/json"}, body:JSON.stringify(data)});
+    const out = await r.json().catch(()=>({}));
+    if (!r.ok) throw new Error(out.error||out.detail||r.statusText);
+    data  = out.data; dirty = false;
+    setStatus("Saved " + new Date().toLocaleTimeString(), "saved");
     renderEditor();
-  } catch (err) {
+  } catch(err) {
     setStatus("Save failed: " + err.message, "err");
   }
 }
-$("saveBtn").onclick = save;
+$("saveBtn").addEventListener("click", save);
 document.addEventListener("keydown", e => {
-  if ((e.metaKey || e.ctrlKey) && e.key === "s") { e.preventDefault(); save(); }
+  if ((e.metaKey||e.ctrlKey) && e.key==="s") { e.preventDefault(); save(); }
 });
-$("undoBtn").onclick = async () => {
-  if (!window.confirm("Restore the version from before your last save? Unsaved edits are lost.")) return;
-  const r = await fetch("/resume/undo-save", {method: "POST"});
-  const out = await r.json().catch(() => ({}));
+$("undoBtn").addEventListener("click", async () => {
+  if (!window.confirm("Restore the version before your last save? Unsaved edits will be lost.")) return;
+  const r   = await fetch("/resume/undo-save",{method:"POST"});
+  const out = await r.json().catch(()=>({}));
   if (!r.ok) return setStatus(out.error || "Nothing to undo", "err");
-  data = out.data; dirty = false;
-  setStatus("Restored the previous save", "");
+  data=out.data; dirty=false;
+  setStatus("Restored previous save","saved");
   renderEditor(); refreshPreview();
-};
-window.addEventListener("beforeunload", e => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
+});
+window.addEventListener("beforeunload", e => {
+  if (dirty) { e.preventDefault(); e.returnValue=""; }
+});
 
+/* ── Init ─────────────────────────────────────────────────────────────────── */
+initTplPicker();
 renderEditor();
-refreshPreview();
+// Run fitZoom after a tick so the pane has its final dimensions
+requestAnimationFrame(() => { fitZoom(); refreshPreview(); });
 </script>
 {% endblock %}
