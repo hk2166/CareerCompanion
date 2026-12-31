@@ -133,9 +133,10 @@ main { max-width: none; padding: 0; background: var(--re-bg); }
 
 /* Editor pane — takes all available space */
 .re-left {
-  flex: 1; min-width: 360px;
+  flex: 1; min-width: 280px;
   display: flex; flex-direction: column; overflow: hidden;
-  border-right: 1px solid var(--re-bd); background: var(--re-bg);
+  background: var(--re-bg);
+  /* border-right replaced by .re-resizer */
 }
 .re-config {
   padding: 10px 12px 8px; border-bottom: 1px solid var(--re-bd);
@@ -148,9 +149,9 @@ main { max-width: none; padding: 0; background: var(--re-bg); }
 .re-editor-scroll::-webkit-scrollbar { width: 4px; }
 .re-editor-scroll::-webkit-scrollbar-thumb { background: var(--re-bd); border-radius: 2px; }
 
-/* Preview pane — narrow reference column */
+/* Preview pane — width controlled by Resizer class */
 .re-right {
-  width: 280px; min-width: 200px; flex-shrink: 0;
+  width: 280px; min-width: 160px; flex-shrink: 0;
   display: flex; flex-direction: column; overflow: hidden;
   background: #CBD5E1;
 }
@@ -208,11 +209,45 @@ main { max-width: none; padding: 0; background: var(--re-bg); }
   pointer-events: none; /* wheel events pass through to parent = natural scroll */
 }
 
+/* ── Resize handle ───────────────────────────────────────────────────────── */
+.re-resizer {
+  width: 5px; flex-shrink: 0; position: relative;
+  background: var(--re-bd); cursor: col-resize;
+  transition: background 150ms ease;
+  z-index: 10;
+}
+.re-resizer::after {
+  /* 3-dot grip indicator centred on the handle */
+  content: "";
+  position: absolute; top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  width: 3px; height: 24px;
+  background: repeating-linear-gradient(
+    to bottom,
+    var(--re-muted) 0px, var(--re-muted) 3px,
+    transparent 3px, transparent 7px
+  );
+  border-radius: 2px; opacity: .5;
+  pointer-events: none;
+}
+.re-resizer:hover,
+.re-resizer.dragging {
+  background: var(--re-p);
+}
+.re-resizer:hover::after,
+.re-resizer.dragging::after { opacity: 1; background: repeating-linear-gradient(
+  to bottom, #fff 0px, #fff 3px, transparent 3px, transparent 7px); }
+.re-resizer:focus-visible {
+  outline: 2px solid var(--re-p); outline-offset: 1px; background: var(--re-p);
+}
+@media (prefers-reduced-motion: reduce) { .re-resizer { transition: none; } }
+
 /* Mobile */
 @media (max-width: 860px) {
   .re-body { flex-direction: column; }
   .re-left { min-width: 0; border-right: none; border-bottom: 1px solid var(--re-bd); height: 55dvh; }
   .re-right { width: 100%; height: 45dvh; }
+  .re-resizer { display: none; }
 }
 
 /* ── Template picker ─────────────────────────────────────────────────────── */
@@ -660,6 +695,10 @@ details[open] .re-caret { transform: rotate(90deg); }
       <div class="re-editor-scroll" id="editor"></div>
 
     </div><!-- .re-left -->
+
+    <!-- ── Resize handle ────────────────────────────────────────────────── -->
+    <div class="re-resizer" id="resizer" role="separator" aria-orientation="vertical"
+         aria-label="Drag to resize editor and preview" tabindex="0" title="Drag to resize · Double-click to reset"></div>
 
     <!-- ── Preview pane ─────────────────────────────────────────────────── -->
     <div class="re-right">
@@ -1164,6 +1203,8 @@ class ZoomController {
 
     this._initDragScroll();
     new ResizeObserver(() => this._apply()).observe(this._frame);
+    // Also respond to pane resize events from the splitter
+    window.addEventListener("re:pane-resized", () => this._apply());
   }
 
   get zoom() { return this._zoom; }
@@ -1326,8 +1367,98 @@ class SaveManager {
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
- *  Bootstrap  — wires everything together (D)
+ *  Resizer  — drag handle between editor and preview panes (S)
+ *  Persists split position to localStorage. Double-click resets to default.
  * ═══════════════════════════════════════════════════════════════════════════ */
+class Resizer {
+  static LS_KEY    = "re_preview_w";
+  static DEFAULT_W = 280;
+  static MIN_PREV  = 160;    // preview min-width px
+  static MIN_EDIT  = 280;    // editor min-width px
+
+  constructor() {
+    this._handle  = $("resizer");
+    this._left    = document.querySelector(".re-left");
+    this._right   = document.querySelector(".re-right");
+    this._body    = document.querySelector(".re-body");
+
+    this._restore();
+    this._bind();
+  }
+
+  /* ── Init ── */
+  _restore() {
+    const saved = parseInt(localStorage.getItem(Resizer.LS_KEY), 10);
+    if (saved && saved >= Resizer.MIN_PREV) this._setPreviewWidth(saved);
+  }
+
+  _bind() {
+    const h = this._handle;
+    // Mouse drag
+    h.addEventListener("mousedown", e => { e.preventDefault(); this._startDrag(e.clientX); });
+    // Touch drag
+    h.addEventListener("touchstart", e => { e.preventDefault(); this._startDrag(e.touches[0].clientX); }, { passive: false });
+    // Double-click resets
+    h.addEventListener("dblclick", () => this._reset());
+    // Keyboard: arrow keys to nudge
+    h.addEventListener("keydown", e => {
+      const step = e.shiftKey ? 50 : 10;
+      if (e.key === "ArrowLeft")  { e.preventDefault(); this._nudge(+step); }
+      if (e.key === "ArrowRight") { e.preventDefault(); this._nudge(-step); }
+      if (e.key === "Home")       { e.preventDefault(); this._reset(); }
+    });
+  }
+
+  _startDrag(startX) {
+    const startW = this._right.offsetWidth;
+    this._handle.classList.add("dragging");
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+
+    const onMove = e => {
+      const clientX = e.clientX ?? e.touches?.[0]?.clientX;
+      if (clientX == null) return;
+      const delta = startX - clientX;         // dragging left = bigger preview
+      this._setPreviewWidth(startW + delta);
+    };
+    const onUp = () => {
+      this._handle.classList.remove("dragging");
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup",   onUp);
+      window.removeEventListener("touchmove", onMove);
+      window.removeEventListener("touchend",  onUp);
+      localStorage.setItem(Resizer.LS_KEY, this._right.offsetWidth);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup",   onUp);
+    window.addEventListener("touchmove", onMove, { passive: false });
+    window.addEventListener("touchend",  onUp);
+  }
+
+  _setPreviewWidth(w) {
+    const bodyW   = this._body.offsetWidth;
+    const maxPrev = bodyW - Resizer.MIN_EDIT - 5;   // 5px for handle
+    const clamped = Math.max(Resizer.MIN_PREV, Math.min(maxPrev, w));
+    this._right.style.width = clamped + "px";
+    // Notify zoom controller to recalculate after resize
+    window.dispatchEvent(new CustomEvent("re:pane-resized"));
+  }
+
+  _nudge(delta) {
+    this._setPreviewWidth(this._right.offsetWidth + delta);
+    localStorage.setItem(Resizer.LS_KEY, this._right.offsetWidth);
+  }
+
+  _reset() {
+    this._right.style.width = Resizer.DEFAULT_W + "px";
+    localStorage.removeItem(Resizer.LS_KEY);
+    window.dispatchEvent(new CustomEvent("re:pane-resized"));
+  }
+}
+
+
 (function boot() {
   const rawData = JSON.parse(document.getElementById("initial").textContent);
 
@@ -1337,6 +1468,7 @@ class SaveManager {
   /* UI components — each depends only on state */
   new TemplatePicker(state);
   new TrackTabs(state);
+  new Resizer();
 
   const zoom    = new ZoomController();
   const preview = new PreviewManager(state, zoom);
