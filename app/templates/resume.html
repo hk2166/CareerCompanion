@@ -484,6 +484,34 @@ details[open] .re-caret { transform: rotate(90deg); }
 .re-header-grid textarea { min-height: 60px; resize: vertical; line-height: 1.5; }
 @media (prefers-reduced-motion: reduce) {
   .re-header-grid input, .re-header-grid textarea { transition: none; }
+
+/* ── Link rows ───────────────────────────────────────────────────────────── */
+.re-links-list { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+.re-link-row { display: flex; align-items: center; gap: 4px; }
+.re-link-grip { color: var(--re-dim); font-size: 12px; cursor: grab; flex-shrink: 0;
+  user-select: none; padding: 0 1px; opacity: .6; }
+.re-link-label {
+  width: 108px; flex-shrink: 0; padding: 5px 7px;
+  font: 400 12px var(--re-bod); color: var(--re-text);
+  background: var(--re-surf); border: 1px solid var(--re-bd);
+  border-radius: var(--rr-btn);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+.re-link-url {
+  flex: 1; min-width: 0; padding: 5px 7px;
+  font: 400 12px var(--re-bod); color: var(--re-text);
+  background: var(--re-surf); border: 1px solid var(--re-bd);
+  border-radius: var(--rr-btn);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+.re-link-label:focus, .re-link-url:focus {
+  outline: none; border-color: var(--re-p);
+  background: var(--re-card); box-shadow: 0 0 0 2px var(--re-p-lt);
+}
+@media (prefers-reduced-motion: reduce) {
+  .re-link-label, .re-link-url { transition: none; }
+}
+
 </style>
 {% endblock %}
 {% block body %}
@@ -828,7 +856,7 @@ class AppState {
     this._data[key].push(item);
     (this._data.tracks[this._track][key] ||= []).push(item.id);
     this._openItems.add(item.id);
-    this._markDirty();
+    this._markStructural();
     return item;
   }
   duplicateItem(key, id) {
@@ -841,7 +869,7 @@ class AppState {
     const idx = sel.indexOf(id);
     if (idx >= 0) sel.splice(idx, 1, copy.id); else sel.push(copy.id);
     this._openItems.add(copy.id);
-    this._markDirty();
+    this._markStructural();
     return copy;
   }
   deleteItem(key, id) {
@@ -851,24 +879,44 @@ class AppState {
       if (sel) this._data.tracks[t][key] = sel.filter(x => x !== id);
     });
     this._openItems.delete(id);
-    this._markDirty();
+    this._markStructural();
   }
   toggleItem(key, id, include) {
     const sel = (this._data.tracks[this._track][key] ||= []);
     if (include && !sel.includes(id)) sel.push(id);
     if (!include) { const i = sel.indexOf(id); if (i >= 0) sel.splice(i, 1); }
-    this._markDirty();
+    this._markStructural();
   }
   moveItem(key, id, dir) {
     const sel = this._data.tracks[this._track][key] || [];
     const i   = sel.indexOf(id);
     if (dir === "up"   && i > 0)                { [sel[i-1],sel[i]] = [sel[i],sel[i-1]]; }
     if (dir === "down" && i < sel.length - 1)   { [sel[i+1],sel[i]] = [sel[i],sel[i+1]]; }
-    this._markDirty();
+    this._markStructural();
   }
   toggleOpen(id) {
     this._openItems.has(id) ? this._openItems.delete(id) : this._openItems.add(id);
     this._emit("openchange");
+  }
+  /* ── Link CRUD ── */
+  addLink() {
+    this._data.links.push({ label: "", url: "" });
+    this._markStructural();
+  }
+  removeLink(idx) {
+    this._data.links.splice(idx, 1);
+    this._markStructural();
+  }
+  updateLink(idx, field, value) {
+    if (!this._data.links[idx]) return;
+    this._data.links[idx][field] = value;
+    this._markDirty();      // text edit — no DOM rebuild needed
+  }
+  moveLink(idx, dir) {
+    const links = this._data.links;
+    if (dir === "up"   && idx > 0)               { [links[idx-1],links[idx]] = [links[idx],links[idx-1]]; }
+    if (dir === "down" && idx < links.length - 1){ [links[idx+1],links[idx]] = [links[idx],links[idx+1]]; }
+    this._markStructural();
   }
   applyServerData(d) {
     this._data  = d;
@@ -889,7 +937,10 @@ class AppState {
   _emit(evt, ...args) { (this._listeners[evt] || []).forEach(fn => fn(...args)); }
 
   /* ── Helpers ── */
-  _markDirty() { this._dirty = true; this._emit("dirty"); this._emit("datachange"); }
+  _markDirty()      { this._dirty = true; this._emit("dirty"); this._emit("datachange"); }
+  /* Structural change = DOM rebuild needed (add/delete/move/toggle).
+     Always implies dirty + datachange as well.                       */
+  _markStructural() { this._markDirty(); this._emit("structural"); }
   _parseLinks(raw) {
     return raw.split("\n").map(s => s.trim()).filter(Boolean).map(line => {
       const [label,...rest] = line.split("|");
@@ -988,9 +1039,8 @@ class SectionRenderer {
     const data  = state.data;
     const track = state.track;
     const t     = data.tracks[track];
-    const links = (data.links||[]).map(l=>`${l.label} | ${l.url}`).join("\n");
 
-    let html = SectionRenderer._header(data, links)
+    let html = SectionRenderer._header(data)
              + SectionRenderer._summary(data, track);
 
     for (const sec of SECTIONS) {
@@ -1004,6 +1054,26 @@ class SectionRenderer {
   }
 
   static _header(data, links) {
+    const linkRows = data.links.map((l, idx) => `
+      <div class="re-link-row" data-link-idx="${idx}">
+        <span class="re-link-grip" aria-hidden="true">⠿</span>
+        <input type="text"  class="re-link-label"
+               data-link-idx="${idx}" data-link-field="label"
+               placeholder="Label  (e.g. LinkedIn)"
+               value="${esc(l.label)}"
+               aria-label="Link label">
+        <input type="text"  class="re-link-url"
+               data-link-idx="${idx}" data-link-field="url"
+               placeholder="URL  (e.g. https://…)"
+               value="${esc(l.url)}"
+               aria-label="Link URL">
+        <button class="re-ib" data-link-act="up"   data-link-idx="${idx}"
+                title="Move up"   aria-label="Move link up"   ${idx===0?"disabled":""}>↑</button>
+        <button class="re-ib" data-link-act="down" data-link-idx="${idx}"
+                title="Move down" aria-label="Move link down" ${idx===data.links.length-1?"disabled":""}>↓</button>
+        <button class="re-ib del" data-link-act="del" data-link-idx="${idx}"
+                title="Remove link" aria-label="Remove link">×</button>
+      </div>`).join("");
     return `<details class="re-sec" open>
       <summary class="re-sec-head">
         <span class="re-caret" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="9 18 15 12 9 6"/></svg></span>
@@ -1015,8 +1085,16 @@ class SectionRenderer {
           <div><label>Phone <span style="color:var(--re-dim);font-size:10.5px">(hidden on emailed PDFs)</span></label>
             <input type="text" data-top="phone" value="${esc(data.phone)}" aria-label="Phone"></div>
           <div><label>Email</label><input type="text" data-top="email" value="${esc(data.email)}" aria-label="Email"></div>
-          <div class="full"><label>Links <span style="color:var(--re-dim);font-size:10.5px">(Label | URL — only these appear in emails)</span></label>
-            <textarea data-top="links" rows="4" aria-label="Links">${esc(links)}</textarea></div>
+          <div class="full">
+            <label>Links
+              <span style="color:var(--re-dim);font-size:10.5px"> — only these URLs may appear in emails</span>
+            </label>
+            <div class="re-links-list" role="list">${linkRows}</div>
+            <button class="re-add" data-link-add style="margin-top:5px" aria-label="Add link">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              Add link
+            </button>
+          </div>
         </div>
       </div>
     </details>`;
@@ -1103,9 +1181,10 @@ class EditorUI {
     this._el       = $("editor");
     this._closed   = new Set();     // sections kept collapsed across re-renders
 
-    state.on("datachange",  () => this.render());
-    state.on("openchange",  () => this.render());
-    state.on("track",       () => this.render());
+    state.on("structural",  () => this.render());   // add/delete/move/toggle → rebuild DOM
+    state.on("openchange",  () => this.render());   // expand/collapse item
+    state.on("track",       () => this.render());   // switch track
+    // "datachange" (typing) deliberately does NOT trigger render — avoids focus loss
 
     this._el.addEventListener("input",  e => this._onInput(e));
     this._el.addEventListener("click",  e => this._onClick(e));
@@ -1125,23 +1204,30 @@ class EditorUI {
     });
   }
 
-  /* ── input (text, textarea) ── */
+  /* ── input (text, textarea, link fields) ── */
   _onInput(e) {
     const el = e.target;
+    // Link label/url — in-place update, no DOM rebuild
+    if (el.dataset.linkField !== undefined) {
+      this._state.updateLink(+el.dataset.linkIdx, el.dataset.linkField, el.value);
+      return;
+    }
+    // Header scalar fields (name, phone, email, summary)
     if (el.dataset.top) { this._state.patchTop(el.dataset.top, el.value); return; }
+    // Section item fields
     if (el.dataset.f) {
       const card = el.closest(".re-item");
       if (!card) return;
       this._state.patchItem(card.dataset.key, card.dataset.id, el.dataset.f, el.value, el.dataset.k);
-      // Live-update title without full re-render
-      const sec = SECTIONS.find(s => s.key === card.dataset.key);
+      // Live-update card title without full DOM rebuild
+      const sec  = SECTIONS.find(s => s.key === card.dataset.key);
       const item = (this._state.data[card.dataset.key]||[]).find(i => i.id === card.dataset.id);
       if (sec && item) card.querySelector(".re-item-title").textContent =
         SectionRenderer._cardTitle(sec, item);
     }
   }
 
-  /* ── change (checkbox) ── */
+  /* ── change (checkbox toggle) ── */
   _onChange(e) {
     const el = e.target;
     if (el.dataset.act === "toggle") {
@@ -1153,15 +1239,35 @@ class EditorUI {
 
   /* ── click (buttons) ── */
   _onClick(e) {
+    // Link row actions
+    const linkBtn = e.target.closest("[data-link-act]");
+    if (linkBtn) {
+      const idx = +linkBtn.dataset.linkIdx;
+      const act = linkBtn.dataset.linkAct;
+      if (act === "del")  this._state.removeLink(idx);
+      if (act === "up")   this._state.moveLink(idx, "up");
+      if (act === "down") this._state.moveLink(idx, "down");
+      return;
+    }
+    // Add link button
+    if (e.target.closest("[data-link-add]")) {
+      this._state.addLink();
+      requestAnimationFrame(() => {
+        const rows = this._el.querySelectorAll(".re-link-row");
+        const last = rows[rows.length - 1];
+        last?.querySelector("input")?.focus();
+      });
+      return;
+    }
+    // Section item add
     const addBtn = e.target.closest("[data-add]");
     if (addBtn) {
       const item = this._state.addItem(addBtn.dataset.add);
-      this.render();
+      // structural event triggers render(); then scroll into view
       requestAnimationFrame(() => {
         const card = this._el.querySelector(`.re-item[data-id="${item.id}"]`);
         card?.scrollIntoView({ block:"nearest" });
         card?.querySelector("input,textarea")?.focus();
-        this._onRender?.(card);
       });
       return;
     }
